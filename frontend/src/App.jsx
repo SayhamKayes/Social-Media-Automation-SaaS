@@ -171,7 +171,19 @@ export default function App() {
         }
       });
 
-      return () => subscription?.unsubscribe();
+      const onFocusRefresh = () => {
+        supabase.auth.getSession().then(({ data: { session } }) => {
+          if (session?.user) {
+            loadUserData(session.user.id);
+          }
+        });
+      };
+      window.addEventListener('focus', onFocusRefresh);
+
+      return () => {
+        window.removeEventListener('focus', onFocusRefresh);
+        subscription?.unsubscribe();
+      };
     } else {
       loadMockData();
     }
@@ -249,10 +261,15 @@ export default function App() {
         }
       }
 
-      /* Filter out platform account signup/subscription rows so store orders & revenue are 100% accurate */
+      /* Filter out platform signup/subscription rows & any legacy Chat Simulator test rows so Orders & Leads stays 100% real */
       const storeOrders = rawOrders.filter(o => {
         const oid = String(o.order_id || '').toUpperCase();
-        return !oid.startsWith('SIGNUP-') && !oid.startsWith('SUB-');
+        const addons = String(o.selected_addons || '').trim();
+        const chan = String(o.channel || '').trim();
+        if (oid.startsWith('SIGNUP-') || oid.startsWith('SUB-')) return false;
+        if (chan === 'Chat Simulator' || addons === 'Chat Simulator') return false;
+        if (oid.startsWith('ORD-') && !o.sender_id && !addons && !o.email) return false;
+        return true;
       });
 
       setOrders(storeOrders);
@@ -636,6 +653,7 @@ export default function App() {
                 {activeAdminTab === 'api-integrations' && (
                   <ApiIntegrations
                     pages={pages}
+                    userProfile={userProfile}
                   />
                 )}
                 {activeAdminTab === 'ai-config' && (
