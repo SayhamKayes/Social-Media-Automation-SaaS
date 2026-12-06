@@ -34,6 +34,7 @@ const PLAN_DEFAULT_QUOTAS = {
 
 export default function UsersManager({ 
   users = [], 
+  pages = [],
   settings = {},
   onSaveSettings,
   onUpdateUserPlan, 
@@ -204,6 +205,37 @@ export default function UsersManager({
       setTimeout(() => setActionNotice(''), 3000);
     } catch (err) {
       alert('Failed to update plan: ' + err.message);
+    }
+  };
+
+  const handleUserBotModeChange = async (userId, nextMode) => {
+    if (!onSaveSettings) return;
+    try {
+      const updates = {
+        [`user_bot_mode_${userId}`]: nextMode
+      };
+      const userPages = (pages || []).filter(p => p.user_id === userId);
+      userPages.forEach((p) => {
+        let existing = {};
+        try {
+          const raw = settings?.[`flow_cfg_${p.page_id}`];
+          if (raw) existing = typeof raw === 'object' ? raw : JSON.parse(raw);
+        } catch {
+          existing = {};
+        }
+        updates[`flow_cfg_${p.page_id}`] = JSON.stringify({
+          ...existing,
+          botMode: nextMode,
+          updatedAt: new Date().toISOString()
+        });
+      });
+
+      await onSaveSettings(updates);
+      const label = nextMode === 'ai' ? 'Full AI Agent' : nextMode === 'hybrid' ? 'Hybrid (Flow + AI)' : 'Flow-Based (Default)';
+      setActionNotice(`Bot Execution Mode updated to ${label} & synced to database!`);
+      setTimeout(() => setActionNotice(''), 3500);
+    } catch (err) {
+      alert('Failed to update bot mode: ' + err.message);
     }
   };
 
@@ -396,6 +428,16 @@ export default function UsersManager({
                           <option value="business">Business</option>
                           <option value="agency">Agency</option>
                         </select>
+                        <select
+                          value={settings?.[`user_bot_mode_${user.id}`] || 'flow'}
+                          onChange={(e) => handleUserBotModeChange(user.id, e.target.value)}
+                          title="Assign Bot Execution Mode for this Customer"
+                          className="mt-1.5 w-full max-w-[165px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-700/80 text-emerald-300 text-[10px] font-semibold focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="flow">Bot: Flow-Based (Default)</option>
+                          <option value="hybrid">Bot: Hybrid (Flow+AI)</option>
+                          <option value="ai">Bot: Full AI Agent</option>
+                        </select>
                         <span className="text-[10px] text-slate-400 block mt-1 font-mono">
                           {user.plan_tier === 'agency' || Number(user.max_pages) >= 999 ? 'Unlimited' : (user.max_pages || 1)} Channels
                         </span>
@@ -434,6 +476,23 @@ export default function UsersManager({
                             <span className="text-[10px] text-slate-500">
                               Resets: {resetFormatted}
                             </span>
+                            {(quotaStats.tokensUsed > 0 || quotaStats.messagesUsed > 0) && (
+                              <button
+                                type="button"
+                                disabled={savingTokenQuota}
+                                onClick={() =>
+                                  handlePersistUserQuota(
+                                    user,
+                                    { tokensUsed: 0, messagesUsed: 0 },
+                                    `Reset usage counters to 0 for ${user.email}`
+                                  )
+                                }
+                                className="px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold transition"
+                                title="Reset message and token counters back to 0"
+                              >
+                                Reset (0)
+                              </button>
+                            )}
                             {quotaStats.isTokenExhausted && (
                               <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[9px] font-bold uppercase animate-pulse">
                                 Token Limit Exhausted
