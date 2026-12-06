@@ -14,8 +14,17 @@ import {
   Upload,
   FileText,
   Sparkles,
-  Bot
+  Bot,
+  GitBranch,
+  Trash2,
+  Download,
+  X,
+  ChevronRight
 } from 'lucide-react';
+import {
+  DEFAULT_FLOW_CONFIG,
+  mergeFlowConfig
+} from '../../lib/flowEngine';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import {
   extractGoogleId,
@@ -29,7 +38,8 @@ import {
 import {
   extractTextFromDocument,
   buildCompiledBusinessKnowledge,
-  analyzeBusinessWithGemini
+  downloadStandardBusinessTemplate,
+  extractSmartBusinessAndFlowFromDoc
 } from '../../lib/knowledgeLibrary';
 
 const EMPTY_BUSINESS_PROFILE = {
@@ -61,7 +71,6 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
   const [faqSheetId, setFaqSheetId] = useState('');
   const [ordersSheetId, setOrdersSheetId] = useState('');
   const [loading, setLoading] = useState(false);
-  const [analyzingAi, setAnalyzingAi] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -70,7 +79,9 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
     () => import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem('saas_google_client_id') || ''
   );
   const [n8nSheetsEmail, setN8nSheetsEmail] = useState('sayhamkayes101@gmail.com');
-  const [platformGeminiKey, setPlatformGeminiKey] = useState('');
+  const [defaultFlowTemplate, setDefaultFlowTemplate] = useState(null);
+  const [flowConfig, setFlowConfig] = useState(DEFAULT_FLOW_CONFIG);
+  const [activeSectionModal, setActiveSectionModal] = useState(null); /* 'business' | 'flow' | 'sheets' | null */
 
   /* Google Drive Session & Auto-Share States */
   const [googleSession, setGoogleSession] = useState(() => getSavedGoogleSession(userId));
@@ -90,30 +101,48 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
   const isSubscriptionExpired = expiresAt ? (new Date() > expiresAt) : false;
   const isFreeTrial = (userProfile?.plan_tier || 'free').toLowerCase() === 'free';
   const isFreeTrialExpired = isFreeTrial && isSubscriptionExpired;
+  const [adminUserBotMode, setAdminUserBotMode] = useState('');
 
-  /* Fetch Admin global Google OAuth Client ID, n8n Gmail, and Gemini Key from platform_settings */
+  /* Fetch Admin global Google OAuth Client ID, n8n Gmail & Default Flow Template (auto-sync on tab focus) */
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
-    supabase
-      .from('platform_settings')
-      .select('setting_key, setting_value')
-      .in('setting_key', ['google_oauth_client_id', 'n8n_google_sheets_email', 'gemini_api_key'])
-      .then(({ data }) => {
-        if (!data) return;
-        data.forEach((row) => {
-          if (row.setting_key === 'google_oauth_client_id' && row.setting_value?.trim()) {
-            setGoogleClientId(row.setting_value.trim());
-            localStorage.setItem('saas_google_client_id', row.setting_value.trim());
-          }
-          if (row.setting_key === 'n8n_google_sheets_email' && row.setting_value?.trim()) {
-            setN8nSheetsEmail(row.setting_value.trim());
-          }
-          if (row.setting_key === 'gemini_api_key' && row.setting_value?.trim()) {
-            setPlatformGeminiKey(row.setting_value.trim());
-          }
+    const fetchAdminSync = () => {
+      const keys = [
+        'google_oauth_client_id',
+        'n8n_google_sheets_email',
+        'default_bot_flow_template'
+      ];
+      if (userId && userId !== 'default') {
+        keys.push(`user_bot_mode_${userId}`);
+      }
+      supabase
+        .from('platform_settings')
+        .select('setting_key, setting_value')
+        .in('setting_key', keys)
+        .then(({ data }) => {
+          if (!data) return;
+          data.forEach((row) => {
+            if (row.setting_key === 'google_oauth_client_id' && row.setting_value?.trim()) {
+              setGoogleClientId(row.setting_value.trim());
+              localStorage.setItem('saas_google_client_id', row.setting_value.trim());
+            }
+            if (row.setting_key === 'n8n_google_sheets_email' && row.setting_value?.trim()) {
+              setN8nSheetsEmail(row.setting_value.trim());
+            }
+            if (row.setting_key === 'default_bot_flow_template' && row.setting_value) {
+              setDefaultFlowTemplate(row.setting_value);
+            }
+            if (userId && row.setting_key === `user_bot_mode_${userId}` && row.setting_value !== undefined) {
+              setAdminUserBotMode((row.setting_value || '').trim());
+            }
+          });
         });
-      });
-  }, []);
+    };
+
+    fetchAdminSync();
+    window.addEventListener('focus', fetchAdminSync);
+    return () => window.removeEventListener('focus', fetchAdminSync);
+  }, [userId]);
 
   /* Load spreadsheets automatically if Google session already active */
   useEffect(() => {
@@ -167,10 +196,40 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
         uploadedDocText: (!savedProfile?.uploadedDocText && currentPage.knowledge_base) ? currentPage.knowledge_base : '',
         ...(savedProfile || {})
       });
+
+      /* Load per-page Flow Configuration (flow_cfg_<page_id>) */
+      let savedFlow = null;
+      try {
+        const localFlow = localStorage.getItem(`saas_flow_cfg_${currentPage.page_id}`);
+        if (localFlow) savedFlow = JSON.parse(localFlow);
+      } catch {
+        savedFlow = null;
+      }
+
+      if (isSupabaseConfigured()) {
+        try {
+          const { data: flowRow } = await supabase
+            .from('platform_settings')
+            .select('setting_value')
+            .eq('setting_key', `flow_cfg_${currentPage.page_id}`)
+            .maybeSingle();
+          if (flowRow?.setting_value) {
+            savedFlow = JSON.parse(flowRow.setting_value);
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+
+      const mergedFlow = mergeFlowConfig(savedFlow, defaultFlowTemplate);
+      if (!savedFlow?.botMode && adminUserBotMode) {
+        mergedFlow.botMode = adminUserBotMode;
+      }
+      setFlowConfig(mergedFlow);
     };
 
     loadProfile();
-  }, [selectedPageId, pages]);
+  }, [selectedPageId, pages, defaultFlowTemplate, adminUserBotMode]);
 
   const handleRefreshSpreadsheets = async (tokenOverride, silent = false) => {
     const token = tokenOverride || googleSession?.accessToken;
@@ -299,7 +358,7 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
     }
   };
 
-  /* Document Upload (.docx / .txt / .md / .csv) + Auto AI Analysis if key available */
+  /* Document Upload (.docx / .txt / .md / .csv) */
   const handleDocumentUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -313,47 +372,29 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
         return;
       }
 
-      const nextProfile = {
+      const nextProfileBase = {
         ...businessProfile,
         uploadedDocName: file.name,
         uploadedDocText: extractedText
       };
-      setBusinessProfile(nextProfile);
-
-      const effectiveGeminiKey = localStorage.getItem('saas_gemini_api_key') || platformGeminiKey;
-      if (effectiveGeminiKey) {
-        setAnalyzingAi(true);
-        try {
-          const { extracted, tokensUsed } = await analyzeBusinessWithGemini({
-            apiKey: effectiveGeminiKey,
-            fileText: extractedText,
-            currentProfile: nextProfile,
-            pageName: brandDisplayName,
-            userId
-          });
-          setBusinessProfile({
-            ...nextProfile,
-            ...extracted,
-            aiVerified: true
-          });
-          if (extracted.brandName && !brandDisplayName.trim()) {
-            setBrandDisplayName(extracted.brandName);
-          }
-          setSuccessMsg(
-            `Uploaded "${file.name}" and verified business details with Gemini AI (${tokensUsed.toLocaleString()} tokens)! Click "Save Business & Sheets Config" to sync to live bot.`
-          );
-        } catch (aiErr) {
-          setSuccessMsg(
-            `Loaded "${file.name}" (${extractedText.length} chars). Click "Save Business & Sheets Config" to publish.`
-          );
-        } finally {
-          setAnalyzingAi(false);
-        }
-      } else {
-        setSuccessMsg(
-          `Loaded "${file.name}" (${extractedText.length} chars). Fill in any extra details below and click "Save Business & Sheets Config".`
-        );
+      const { extractedProfile, flowUpdates, summary } = extractSmartBusinessAndFlowFromDoc(
+        extractedText,
+        nextProfileBase,
+        flowConfig
+      );
+      setBusinessProfile(extractedProfile);
+      if (extractedProfile.brandName && !brandDisplayName.trim()) {
+        setBrandDisplayName(extractedProfile.brandName);
       }
+      if (Object.keys(flowUpdates).length > 0) {
+        setFlowConfig(prev => ({
+          ...prev,
+          ...flowUpdates
+        }));
+      }
+      setSuccessMsg(
+        `Smart Extractor loaded "${file.name}" (${extractedText.length} chars): ${summary.fieldsCount} business field(s), ${summary.buttonsCount} button(s), and ${summary.rulesCount} flow rule(s) extracted! Click "Save Business & Sheets Config" to sync.`
+      );
     } catch (err) {
       setErrorMsg('Failed to read uploaded file: ' + (err.message || 'Invalid format'));
     } finally {
@@ -361,36 +402,29 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
     }
   };
 
-  const handleManualAiVerify = async () => {
+  const handleButtonFileUpload = async (e, btnIdx) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     setErrorMsg('');
     setSuccessMsg('');
-    const effectiveGeminiKey = localStorage.getItem('saas_gemini_api_key') || platformGeminiKey;
-    if (!effectiveGeminiKey) {
-      setErrorMsg('Gemini API Key is not configured yet. Please ask Super Admin to set it in Master APIs & Gateway.');
-      return;
-    }
-    setAnalyzingAi(true);
     try {
-      const { extracted, tokensUsed } = await analyzeBusinessWithGemini({
-        apiKey: effectiveGeminiKey,
-        fileText: businessProfile.uploadedDocText,
-        currentProfile: businessProfile,
-        pageName: brandDisplayName,
-        userId
-      });
-      setBusinessProfile(prev => ({
-        ...prev,
-        ...extracted,
-        aiVerified: true
-      }));
-      if (extracted.brandName) {
-        setBrandDisplayName(extracted.brandName);
+      const extractedText = await extractTextFromDocument(file);
+      if (!extractedText) {
+        setErrorMsg(`Could not read text from "${file.name}". Note: scanned image PDFs are not supported without OCR.`);
+        return;
       }
-      setSuccessMsg(`AI Verification Complete (${tokensUsed.toLocaleString()} tokens used)! Review the extracted Brand & Business Summary and click Save.`);
+      const next = [...(flowConfig.menuButtons || [])];
+      next[btnIdx] = {
+        ...next[btnIdx],
+        docName: file.name,
+        docText: extractedText.slice(0, 6000)
+      };
+      setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+      setSuccessMsg(`Attached "${file.name}" to Button #${btnIdx + 1}! Click "Save Business & Sheets Config" to publish.`);
     } catch (err) {
-      setErrorMsg(err.message || 'AI verification failed.');
+      setErrorMsg('Failed to parse button file: ' + (err.message || 'Unsupported format'));
     } finally {
-      setAnalyzingAi(false);
+      e.target.value = '';
     }
   };
 
@@ -431,16 +465,30 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
         updated_at: new Date().toISOString()
       });
 
-      /* Persist structured Business Profile to localStorage & Supabase platform_settings for Admin & Simulator sync */
+      /* Persist structured Business Profile & Flow Config to localStorage & Supabase platform_settings for Admin, Simulator & n8n sync */
+      const nextFlowPayload = {
+        ...flowConfig,
+        botMode: flowConfig.botMode || adminUserBotMode || 'flow',
+        updatedAt: new Date().toISOString()
+      };
       localStorage.setItem(`saas_business_profile_${selectedPageId}`, JSON.stringify(updatedProfile));
+      localStorage.setItem(`saas_flow_cfg_${selectedPageId}`, JSON.stringify(nextFlowPayload));
       if (isSupabaseConfigured()) {
         await supabase.from('platform_settings').upsert(
-          {
-            setting_key: `business_profile_${selectedPageId}`,
-            setting_value: JSON.stringify(updatedProfile),
-            description: `Structured Business Identity & Uploaded Knowledge for ${finalBrandName || selectedPageId}`,
-            updated_at: new Date().toISOString()
-          },
+          [
+            {
+              setting_key: `business_profile_${selectedPageId}`,
+              setting_value: JSON.stringify(updatedProfile),
+              description: `Structured Business Identity & Uploaded Knowledge for ${finalBrandName || selectedPageId}`,
+              updated_at: new Date().toISOString()
+            },
+            {
+              setting_key: `flow_cfg_${selectedPageId}`,
+              setting_value: JSON.stringify(nextFlowPayload),
+              description: `Hybrid Bot Flow Rules & Mode for ${finalBrandName || selectedPageId}`,
+              updated_at: new Date().toISOString()
+            }
+          ],
           { onConflict: 'setting_key' }
         );
       }
@@ -451,7 +499,8 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
       }
 
       setBusinessProfile(updatedProfile);
-      setSuccessMsg('Business Profile, Brand Identity, Knowledge File & Google Sheets saved and synced!');
+      setActiveSectionModal(null);
+      setSuccessMsg('Business Profile, Flow Rules & Google Sheets saved and synced to Database!');
     } catch (err) {
       setErrorMsg(err.message || 'Failed to save Business & Google Sheet configuration.');
     } finally {
@@ -699,52 +748,128 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
           </div>
         </div>
 
-        {/* Dynamic Brand Identity, Requirements Upload & AI Verification Card */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-purple-500/30 space-y-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center space-x-2 text-white font-bold text-base">
+        {/* 3 Collapsed Interactive Trigger Cards (Click to Open Popup Modal) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveSectionModal('business')}
+            className="p-5 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-purple-500/35 hover:border-purple-400 text-left transition group shadow-lg space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
                 <Bot className="w-5 h-5 text-purple-400" />
-                <span>Business Details &amp; Knowledge File Upload</span>
-                {businessProfile.aiVerified && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    AI Verified
-                  </span>
-                )}
               </div>
-              <p className="text-xs text-slate-400 mt-1">
-                Fill out your business info and upload a requirements file (.docx, .txt, .md, .csv). The AI Agent automatically adapts its identity to represent your brand.
+              <span className="inline-flex items-center space-x-1 text-[11px] font-bold text-purple-300 group-hover:translate-x-0.5 transition">
+                <span>Open Editor</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">Business Details &amp; Knowledge File Upload</h3>
+              <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                {businessProfile.uploadedDocName
+                  ? `Doc Ready: ${businessProfile.uploadedDocName}`
+                  : businessProfile.businessCategory
+                    ? `${businessProfile.businessCategory} • Brand Info Ready`
+                    : 'Upload .docx/.xlsx/.pdf or enter brand info'}
               </p>
             </div>
+          </button>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <input
-                ref={docInputRef}
-                type="file"
-                accept=".docx,.txt,.md,.csv"
-                onChange={handleDocumentUpload}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => docInputRef.current?.click()}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 text-xs font-bold transition"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Upload Business Doc (.docx/.txt)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleManualAiVerify}
-                disabled={analyzingAi}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/25 disabled:opacity-50"
-              >
-                <Sparkles className={`w-3.5 h-3.5 ${analyzingAi ? 'animate-spin' : ''}`} />
-                <span>{analyzingAi ? 'Analyzing with AI...' : 'Analyze & Verify with AI'}</span>
-              </button>
+          <button
+            type="button"
+            onClick={() => setActiveSectionModal('flow')}
+            className="p-5 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-emerald-500/35 hover:border-emerald-400 text-left transition group shadow-lg space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+                <GitBranch className="w-5 h-5 text-emerald-400" />
+              </div>
+              <span className="inline-flex items-center space-x-1 text-[11px] font-bold text-emerald-300 group-hover:translate-x-0.5 transition">
+                <span>Open Builder</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
             </div>
-          </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">Automated Bot Flow Builder</h3>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {(flowConfig.menuButtons || []).length} Menu Button(s) • {(flowConfig.keywordRules || []).length} Keyword Rule(s)
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSectionModal('sheets')}
+            className="p-5 rounded-2xl bg-slate-900 hover:bg-slate-800/80 border border-sky-500/35 hover:border-sky-400 text-left transition group shadow-lg space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
+                <FileSpreadsheet className="w-5 h-5 text-sky-400" />
+              </div>
+              <span className="inline-flex items-center space-x-1 text-[11px] font-bold text-sky-300 group-hover:translate-x-0.5 transition">
+                <span>Open Sheets</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">Google Sheets Integration</h3>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {[productsSheetId, faqSheetId, ordersSheetId].filter(Boolean).length} of 3 Sheets Linked (Products, FAQ &amp; Orders)
+              </p>
+            </div>
+          </button>
+        </div>
+
+        {/* POPUP MODAL 1: Business Details & Knowledge File Upload */}
+        {activeSectionModal === 'business' && (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-purple-500/35 shadow-2xl p-6 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <div className="flex items-center space-x-2 text-white font-bold text-base">
+                    <Bot className="w-5 h-5 text-purple-400" />
+                    <span>Business Details &amp; Knowledge File Upload</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Upload a Word/Excel/PDF/Text file to auto-extract details or edit fields directly.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => downloadStandardBusinessTemplate(brandDisplayName)}
+                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-xs font-bold transition"
+                    title="Download pre-formatted Standard Business Doc Template"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Standard Template</span>
+                  </button>
+                  <input
+                    ref={docInputRef}
+                    type="file"
+                    accept=".docx,.xlsx,.xls,.csv,.pdf,.txt,.md"
+                    onChange={handleDocumentUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => docInputRef.current?.click()}
+                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 text-xs font-bold transition"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Upload Doc / Excel / PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSectionModal(null)}
+                    className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
 
           {businessProfile.uploadedDocName && (
             <div className="px-3.5 py-2 rounded-xl bg-purple-500/10 border border-purple-500/25 text-xs text-purple-200 flex items-center justify-between">
@@ -915,23 +1040,410 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
               className="w-full p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-purple-500 leading-relaxed"
             />
           </div>
-        </div>
 
-        {/* Google Sheets Integration */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center space-x-2 text-white font-bold text-base">
-            <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
-            <span>Google Sheets Integration (Products, FAQ &amp; Orders)</span>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center space-x-1.5 px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{loading ? 'Saving...' : 'Save & Sync Details'}</span>
+                </button>
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-slate-400">
-            Select spreadsheets from your connected Google Drive above or paste any Google Sheet Link or Sheet ID below (links auto-extract the ID and sync permissions automatically).
-          </p>
+        )}
+
+        {/* POPUP MODAL 2: Automated Bot Flow Builder */}
+        {activeSectionModal === 'flow' && (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl bg-slate-900 border border-emerald-500/35 shadow-2xl p-6 space-y-5">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <div className="flex items-center space-x-2 text-white font-bold text-base">
+                    <GitBranch className="w-5 h-5 text-emerald-400" />
+                    <span>Automated Bot Flow Builder</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Configure welcome triggers, greetings, clickable menu buttons, keyword rules &amp; human handoff.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionModal(null)}
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+          {/* Welcome Triggers + Welcome Message + Restricted / Human Handoff Guard */}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Welcome Message Triggers (Comma Separated)
+                </label>
+                <input
+                  type="text"
+                  value={Array.isArray(flowConfig.welcomeKeywords) ? flowConfig.welcomeKeywords.join(', ') : (flowConfig.welcomeKeywords || '')}
+                  onChange={(e) => {
+                    const arr = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+                    setFlowConfig(prev => ({ ...prev, welcomeKeywords: arr.length > 0 ? arr : e.target.value }));
+                  }}
+                  placeholder="hi, hello, hey, start, menu, হ্যালো, হাই"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Welcome Message Greeting
+                </label>
+                <input
+                  type="text"
+                  value={flowConfig.welcomeMessage}
+                  onChange={(e) => setFlowConfig(prev => ({ ...prev, welcomeMessage: e.target.value }))}
+                  placeholder="Welcome to {{business_name}}! Choose an option below:"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-950 border border-amber-500/25">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-1.5">
+                  Do Not Answer Topics (Comma Separated — Handoff to Human)
+                </label>
+                <input
+                  type="text"
+                  value={flowConfig.blockedKeywords || ''}
+                  onChange={(e) => setFlowConfig(prev => ({ ...prev, blockedKeywords: e.target.value }))}
+                  placeholder="e.g. রাজনীতি, মামলা, ফ্রি দিন, অভিযোগ, human, agent"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-1.5">
+                  Human Handoff Reply (When Topic Should Not Be Answered)
+                </label>
+                <input
+                  type="text"
+                  value={flowConfig.handoffMessage || ''}
+                  onChange={(e) => setFlowConfig(prev => ({ ...prev, handoffMessage: e.target.value }))}
+                  placeholder="আমাদের একজন প্রতিনিধি শীঘ্রই আপনার সাথে যুক্ত হবেন।"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Dynamic Interactive Menu Buttons */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Interactive Menu Buttons ({(flowConfig.menuButtons || []).length} Active — Messenger, WhatsApp &amp; Simulator)
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextBtns = [
+                    ...(flowConfig.menuButtons || []),
+                    {
+                      id: `BTN_CUSTOM_${Date.now()}`,
+                      title: 'নতুন বাটন',
+                      action: 'CUSTOM_REPLY',
+                      replyText: 'ধন্যবাদ! অনুগ্রহ করে আপনার বিস্তারিত প্রশ্ন লিখুন অথবা অর্ডার করুন।'
+                    }
+                  ];
+                  setFlowConfig(prev => ({ ...prev, menuButtons: nextBtns }));
+                }}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Menu Button</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(flowConfig.menuButtons || []).map((btn, idx) => (
+                <div key={btn.id || idx} className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-400">
+                    <span>Button #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (flowConfig.menuButtons || []).filter((_, i) => i !== idx);
+                        setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+                      }}
+                      className="p-1 rounded hover:bg-rose-500/20 text-rose-400 transition"
+                      title="Delete Menu Button"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div>
+                    <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">Button Label</span>
+                    <input
+                      type="text"
+                      value={btn.title || ''}
+                      onChange={(e) => {
+                        const next = [...(flowConfig.menuButtons || [])];
+                        next[idx] = { ...next[idx], title: e.target.value };
+                        setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+                      }}
+                      placeholder="e.g. প্যাকেজ ও দাম"
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">Button Action</span>
+                    <select
+                      value={btn.action || 'SHOW_PRODUCTS'}
+                      onChange={(e) => {
+                        const next = [...(flowConfig.menuButtons || [])];
+                        next[idx] = { ...next[idx], action: e.target.value };
+                        setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 text-xs"
+                    >
+                      <option value="SHOW_PRODUCTS">Read Products Sheet / File</option>
+                      <option value="SHOW_FAQ">Read FAQ Sheet / File</option>
+                      <option value="START_ORDER">Start Order Funnel</option>
+                      <option value="TRACK_ORDER">Track Order Status (Live DB)</option>
+                      <option value="CUSTOM_REPLY">Send Custom Reply / File</option>
+                    </select>
+                  </div>
+
+                  {btn.action === 'CUSTOM_REPLY' && (
+                    <div>
+                      <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">Custom Reply Text</span>
+                      <input
+                        type="text"
+                        value={btn.replyText || ''}
+                        onChange={(e) => {
+                          const next = [...(flowConfig.menuButtons || [])];
+                          next[idx] = { ...next[idx], replyText: e.target.value };
+                          setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+                        }}
+                        placeholder="Reply when customer taps this button..."
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs"
+                      />
+                    </div>
+                  )}
+
+                  {btn.action !== 'TRACK_ORDER' && (
+                    <div className="pt-1 border-t border-slate-800/80 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex items-center space-x-1 px-2 py-1 rounded-md bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 text-[10px] font-bold cursor-pointer transition">
+                          <Upload className="w-3 h-3" />
+                          <span>{btn.docName ? 'Replace Doc/Excel/PDF' : 'Attach Doc/Excel/PDF'}</span>
+                          <input
+                            type="file"
+                            accept=".docx,.xlsx,.xls,.csv,.pdf,.txt,.md"
+                            onChange={(e) => handleButtonFileUpload(e, idx)}
+                            className="hidden"
+                          />
+                        </label>
+                        {btn.docName && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...(flowConfig.menuButtons || [])];
+                              next[idx] = { ...next[idx], docName: '', docText: '' };
+                              setFlowConfig(prev => ({ ...prev, menuButtons: next }));
+                            }}
+                            className="text-[10px] text-rose-400 hover:text-rose-300 font-semibold"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      {btn.docName && (
+                        <p className="text-[10px] text-emerald-300 font-mono truncate">
+                          File: {btn.docName}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Keyword Auto-Reply Rules */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Keyword Auto-Reply Rules
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = [
+                    ...(flowConfig.keywordRules || []),
+                    {
+                      id: `rule_${Date.now()}`,
+                      keywords: 'discount, offer, ডিসকাউন্ট',
+                      action: 'CUSTOM_REPLY',
+                      replyText: 'আমাদের চলমান অফার জানতে প্যাকেজ লিস্ট দেখুন অথবা অর্ডার বাটনে ক্লিক করুন।'
+                    }
+                  ];
+                  setFlowConfig(prev => ({ ...prev, keywordRules: next }));
+                }}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Keyword Rule</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {(flowConfig.keywordRules || []).map((rule, rIdx) => (
+                <div key={rule.id || rIdx} className="p-3 rounded-xl bg-slate-950 border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
+                  <div className="md:col-span-4">
+                    <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">Keywords (comma separated)</span>
+                    <input
+                      type="text"
+                      value={rule.keywords}
+                      onChange={(e) => {
+                        const next = [...flowConfig.keywordRules];
+                        next[rIdx] = { ...next[rIdx], keywords: e.target.value };
+                        setFlowConfig(prev => ({ ...prev, keywordRules: next }));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs"
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">Flow Action</span>
+                      <select
+                        value={rule.action}
+                        onChange={(e) => {
+                          const next = [...flowConfig.keywordRules];
+                          next[rIdx] = { ...next[rIdx], action: e.target.value };
+                          setFlowConfig(prev => ({ ...prev, keywordRules: next }));
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 text-xs"
+                      >
+                        <option value="SHOW_PRODUCTS">Read Products Sheet / File</option>
+                        <option value="SHOW_FAQ">Read FAQ Sheet / File</option>
+                        <option value="START_ORDER">Start Order Funnel</option>
+                        <option value="TRACK_ORDER">Track Order Status (Live DB)</option>
+                        <option value="CUSTOM_REPLY">Send Custom Reply</option>
+                      </select>
+                  </div>
+                  <div className="md:col-span-4">
+                    <span className="text-[9px] font-bold uppercase text-slate-500 block mb-1">
+                      {rule.action === 'CUSTOM_REPLY' ? 'Instant Reply Text' : 'Sheet / Funnel Action'}
+                    </span>
+                    <input
+                      type="text"
+                      disabled={rule.action !== 'CUSTOM_REPLY'}
+                      value={rule.action === 'CUSTOM_REPLY' ? rule.replyText : 'Handled dynamically by Flow'}
+                      onChange={(e) => {
+                        const next = [...flowConfig.keywordRules];
+                        next[rIdx] = { ...next[rIdx], replyText: e.target.value };
+                        setFlowConfig(prev => ({ ...prev, keywordRules: next }));
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs disabled:opacity-50"
+                    />
+                  </div>
+                  <div className="md:col-span-1 flex justify-end pt-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = flowConfig.keywordRules.filter((_, i) => i !== rIdx);
+                        setFlowConfig(prev => ({ ...prev, keywordRules: next }));
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 text-rose-400 transition"
+                      title="Remove Rule"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Fallback Message */}
+          <div>
+            <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+              Default Fallback Message
+            </label>
+            <input
+              type="text"
+              value={flowConfig.fallbackMessage}
+              onChange={(e) => setFlowConfig(prev => ({ ...prev, fallbackMessage: e.target.value }))}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center space-x-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{loading ? 'Saving...' : 'Save & Sync Flow'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* POPUP MODAL 3: Google Sheets Integration */}
+        {activeSectionModal === 'sheets' && (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-sky-500/35 shadow-2xl p-6 space-y-5">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                <div>
+                  <div className="flex items-center space-x-2 text-white font-bold text-base">
+                    <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
+                    <span>Google Sheets Integration (Products, FAQ &amp; Orders)</span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Select spreadsheets from your Google Drive or paste any Google Sheet Link/ID below. Clear to remove.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionModal(null)}
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                Products Sheet ID
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Products Sheet ID
+                </label>
+                {productsSheetId && (
+                  <button type="button" onClick={() => setProductsSheetId('')} className="text-[10px] text-rose-400 font-semibold">
+                    Remove
+                  </button>
+                )}
+              </div>
               {spreadsheets.length > 0 && (
                 <select
                   value={spreadsheets.some(f => f.id === productsSheetId) ? productsSheetId : ''}
@@ -954,9 +1466,16 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                FAQ Sheet ID
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  FAQ Sheet ID
+                </label>
+                {faqSheetId && (
+                  <button type="button" onClick={() => setFaqSheetId('')} className="text-[10px] text-rose-400 font-semibold">
+                    Remove
+                  </button>
+                )}
+              </div>
               {spreadsheets.length > 0 && (
                 <select
                   value={spreadsheets.some(f => f.id === faqSheetId) ? faqSheetId : ''}
@@ -979,9 +1498,16 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                Orders Sheet ID
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Orders Sheet ID
+                </label>
+                {ordersSheetId && (
+                  <button type="button" onClick={() => setOrdersSheetId('')} className="text-[10px] text-rose-400 font-semibold">
+                    Remove
+                  </button>
+                )}
+              </div>
               {spreadsheets.length > 0 && (
                 <select
                   value={spreadsheets.some(f => f.id === ordersSheetId) ? ordersSheetId : ''}
@@ -1003,7 +1529,27 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
               />
             </div>
           </div>
-        </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveSectionModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center space-x-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{loading ? 'Saving...' : 'Save & Sync Sheets'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="flex justify-end">
           <button
