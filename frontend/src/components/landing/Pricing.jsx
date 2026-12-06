@@ -1,167 +1,55 @@
 import React, { useState, useEffect } from 'react';
-import { Check, CheckCircle2, Sparkles, Users, Crown, Zap, ShieldCheck } from 'lucide-react';
+import { Check, CheckCircle2, Sparkles } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import {
+  DEFAULT_LANDING_CONFIG,
+  DEFAULT_PACKAGES,
+  DEFAULT_PAYMENT_GATEWAYS,
+  fetchLivePackages
+} from '../../lib/landingContent';
 import bkashLogo from '../../assets/bkash.png';
 import nagadLogo from '../../assets/nagad.png';
 import rocketLogo from '../../assets/rocket.png';
 import sslcommerzLogo from '../../assets/sslcommerz.svg';
 
-/* Default 4 SaaS Packages matching Admin Panel single source of truth */
-const DEFAULT_PACKAGES = [
-  {
-    id: 'free',
-    name: 'Free Trial',
-    badge: 'Default',
-    badge_color: 'bg-slate-800 text-slate-300',
-    price_bdt: '৳0',
-    price_usd: '$0',
-    period: '1 Month',
-    pages_allowed: 1,
-    description: 'Introductory plan for small pages testing AI sales automation.',
-    features: [
-      'Connect Account: 1 Social Account (FB)',
-      'Message Credit: 5K / Month',
-      'Bot AI Token: 50K / Month',
-      'Social Auto-Post: 5 / Month',
-      'Google Gemini AI Sales Consultant',
-      'Google Sheets Product & FAQ Lookup',
-      'Automated Messenger Order Capture'
-    ],
-    is_popular: false,
-    display_order: 1
-  },
-  {
-    id: 'starter',
-    name: 'Starter Growth',
-    badge: 'Popular',
-    badge_color: 'bg-blue-500/20 text-blue-300 border border-blue-500/30',
-    price_bdt: '৳1,499',
-    price_usd: '$15',
-    period: '/ mo',
-    pages_allowed: 3,
-    description: 'Ideal for independent shops and boutique ecommerce brands.',
-    features: [
-      'Connect Account: 3 Social Accounts (FB & IG)',
-      'Message Credit: 50K / Month',
-      'Bot AI Token: 500K / Month',
-      'Social Auto-Post: 20 / Month',
-      'Messenger & Instagram DM Order Capture',
-      'PC Photo to Google Drive & Sheet Auto-Sync',
-      'Automated Sales Consultant Funnel'
-    ],
-    is_popular: true,
-    display_order: 2
-  },
-  {
-    id: 'business',
-    name: 'Business Pro',
-    badge: 'High Value',
-    badge_color: 'bg-purple-500/20 text-purple-300 border border-purple-500/30',
-    price_bdt: '৳3,999',
-    price_usd: '$39',
-    period: '/ mo',
-    pages_allowed: 10,
-    description: 'High-volume businesses needing multi-channel auto-sales bots.',
-    features: [
-      'Connect Account: 10 Social Accounts (FB, IG, WA, LinkedIn)',
-      'Message Credit: 250K / Month',
-      'Bot AI Token: 2.5M / Month',
-      'Social Auto-Post: 60 / Month',
-      'Omnichannel Messenger, IG & WhatsApp Order Panel',
-      'PC Photo to Google Drive & Sheet Auto-Post',
-      'Priority Gemini AI Response Speed'
-    ],
-    is_popular: false,
-    display_order: 3
-  },
-  {
-    id: 'agency',
-    name: 'Agency Enterprise',
-    badge: 'Master Tier',
-    badge_color: 'bg-amber-500/20 text-amber-300 border border-amber-500/30',
-    price_bdt: '৳9,999',
-    price_usd: '$99',
-    period: '/ mo',
-    pages_allowed: 9999,
-    description: 'For digital agencies managing dozens of client brand pages.',
-    features: [
-      'Connect Account: Unlimited Social Accounts',
-      'Message Credit: 10M / Month',
-      'Bot AI Token: 10M / Month',
-      'Social Auto-Post: Unlimited / Month',
-      'Manage Unlimited Client Brand Pages & Prompts',
-      'Custom Gemini, Meta & LinkedIn API Key Override',
-      'Omnichannel Orders & Leads Export (FB, IG, WA)',
-      '24/7 Priority VIP Uptime & Workflow Support'
-    ],
-    is_popular: false,
-    display_order: 4
-  }
-];
-
 export default function Pricing({
   user = null,
   userProfile = null,
+  livePackages = null,
+  pricingConfig = DEFAULT_LANDING_CONFIG.pricing,
+  paymentSectionConfig = DEFAULT_LANDING_CONFIG.paymentSection,
+  paymentGateways = DEFAULT_PAYMENT_GATEWAYS,
   onSelectPlan,
   onGoToDashboard
 }) {
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES);
+  const [packages, setPackages] = useState(
+    Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : DEFAULT_PACKAGES
+  );
+
+  useEffect(() => {
+    if (Array.isArray(livePackages) && livePackages.length > 0) {
+      setPackages(livePackages);
+    }
+  }, [livePackages]);
 
   /* User active subscription state */
   const userPlanTier = user ? (userProfile?.plan_tier || 'free').toLowerCase() : null;
   const tierRanks = { free: 1, starter: 2, business: 3, agency: 4 };
   const currentRank = userPlanTier ? (tierRanks[userPlanTier] || 1) : 0;
 
-  /* Function to load live packages from Supabase and auto-upgrade legacy feature rows */
-  const loadPackages = async () => {
-    if (!isSupabaseConfigured()) return;
-    try {
-      const { data, error } = await supabase
-        .from('subscription_packages')
-        .select('*')
-        .order('display_order', { ascending: true });
-
-      if (!error && data && data.length > 0) {
-        const hasLegacyFeatures = data.some(pkg => {
-          const feats = Array.isArray(pkg.features) ? pkg.features.join(' ') : '';
-          return (
-            feats.includes('Sub-Client Management') ||
-            feats.includes('Master Lead Audit') ||
-            feats.includes('Knowledge Library') ||
-            feats.includes('Knowledge Packs') ||
-            feats.includes('1K / Month') ||
-            (pkg.id === 'agency' && feats.includes('1M / Month')) ||
-            !feats.includes('Message Credit:')
-          );
-        });
-
-        if (hasLegacyFeatures) {
-          /* Auto-sync updated package definitions into Supabase */
-          await supabase.from('subscription_packages').upsert(DEFAULT_PACKAGES, { onConflict: 'id' });
-          setPackages(DEFAULT_PACKAGES);
-        } else {
-          setPackages(data);
-        }
-      }
-    } catch (err) {
-      console.warn('Using cached landing pricing plans:', err);
-    }
-  };
-
-  /* Dynamically load and subscribe to Realtime Supabase changes */
+  /* Standalone fallback loader if livePackages prop is not supplied */
   useEffect(() => {
-    loadPackages();
+    if (Array.isArray(livePackages) && livePackages.length > 0) return;
+    fetchLivePackages().then((rows) => setPackages(rows));
 
     if (!isSupabaseConfigured()) return;
-
-    /* Live Realtime subscription: updates Landing Page the instant Admin saves */
     const channel = supabase
-      .channel('realtime:subscription_packages')
+      .channel('realtime:subscription_packages_standalone')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'subscription_packages' },
         () => {
-          loadPackages();
+          fetchLivePackages().then((rows) => setPackages(rows));
         }
       )
       .subscribe();
@@ -169,7 +57,18 @@ export default function Pricing({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [Boolean(livePackages)]);
+
+  const pCfg = { ...DEFAULT_LANDING_CONFIG.pricing, ...(pricingConfig || {}) };
+  const payCfg = { ...DEFAULT_LANDING_CONFIG.paymentSection, ...(paymentSectionConfig || {}) };
+  const gateways = paymentGateways || DEFAULT_PAYMENT_GATEWAYS;
+
+  const paymentLogoItems = [
+    { id: 'bkash', label: 'bKash', logo: bkashLogo },
+    { id: 'nagad', label: 'Nagad', logo: nagadLogo },
+    { id: 'rocket', label: 'Rocket', logo: rocketLogo },
+    { id: 'sslcommerz', label: 'SSLCOMMERZ', logo: sslcommerzLogo }
+  ].filter((item) => gateways[item.id]?.is_active !== false);
 
   return (
     <>
@@ -177,13 +76,13 @@ export default function Pricing({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16">
             <h2 className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-3">
-              Transparent Tiered Pricing
+              {pCfg.eyebrow}
             </h2>
             <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              Predictable Plans for Growing Businesses
+              {pCfg.title}
             </p>
             <p className="mt-4 text-slate-400 text-sm sm:text-base leading-relaxed">
-              Deploy autonomous AI sales agents on your Facebook pages. Choose the tier that matches your social volume and scale without friction.
+              {pCfg.subtitle}
             </p>
           </div>
 
@@ -316,61 +215,40 @@ export default function Pricing({
         </div>
       </section>
 
-      {/* Official Payment Gateways Section (Full-Width Border, Simple Workflow bg-slate-950 Background) */}
+      {/* Official Payment Gateways Section (Synced Live with Admin Payment Gateway Manager) */}
+      {payCfg.visible !== false && paymentLogoItems.length > 0 && (
       <section className="w-full border-t border-slate-800/80 bg-slate-950 py-24 text-center">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mx-auto mb-10">
             <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-3">
-              Official Payment Gateways
+              {payCfg.eyebrow}
             </p>
             <h3 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Accepted Payment Methods in Bangladesh
+              {payCfg.title}
             </h3>
             <p className="text-xs sm:text-sm text-slate-400 mt-3 leading-relaxed">
-              Seamlessly activate your subscription using any major Mobile Financial Service or debit and credit card in Bangladesh.
+              {payCfg.subtitle}
             </p>
           </div>
 
-          {/* Prominent Payment Logos (Clean, unboxed, pure highlighted brand logos) */}
+          {/* Prominent Active Payment Logos */}
           <div className="flex flex-wrap items-center justify-center gap-10 sm:gap-14 md:gap-16 pt-2">
-            {/* bKash */}
-            <div className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer">
-              <img
-                src={bkashLogo}
-                alt="bKash"
-                className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
-              />
-            </div>
-
-            {/* Nagad */}
-            <div className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer">
-              <img
-                src={nagadLogo}
-                alt="Nagad"
-                className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
-              />
-            </div>
-
-            {/* Rocket */}
-            <div className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer">
-              <img
-                src={rocketLogo}
-                alt="Rocket"
-                className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
-              />
-            </div>
-
-            {/* SSLCommerz */}
-            <div className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer">
-              <img
-                src={sslcommerzLogo}
-                alt="SSLCOMMERZ"
-                className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
-              />
-            </div>
+            {paymentLogoItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer"
+              >
+                <img
+                  src={item.logo}
+                  alt={item.label}
+                  className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
+                />
+              </div>
+            ))}
           </div>
         </div>
       </section>
+      )}
     </>
   );
 }
