@@ -12,7 +12,12 @@ import {
   CheckCheck
 } from 'lucide-react';
 
-export default function Hero({ onGetStarted }) {
+import { DEFAULT_LANDING_CONFIG } from '../../lib/landingContent';
+
+export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG.hero }) {
+  const h = { ...DEFAULT_LANDING_CONFIG.hero, ...(heroConfig || {}) };
+  const badges = Array.isArray(h.trustBadges) && h.trustBadges.length > 0 ? h.trustBadges : DEFAULT_LANDING_CONFIG.hero.trustBadges;
+  const badgeIcons = [CheckCircle2, ShieldCheck, Zap];
   /* Animated Multi-Turn Messenger Simulation State */
   const [chatStep, setChatStep] = useState(1);
 
@@ -42,17 +47,17 @@ export default function Hero({ onGetStarted }) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
         {/* Top Eyebrow: Pure Styled Text Matching Features Top Header */}
         <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-6">
-          AI-Powered Multi-Tenant Social Commerce Bot
+          {h.eyebrow}
         </p>
 
         {/* Heading */}
         <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight sm:leading-none">
-          Turn Facebook Messenger into an <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-violet-300 to-indigo-200">Autopilot Sales Engine</span>
+          {h.headlinePrefix} <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-violet-300 to-indigo-200">{h.headlineHighlight}</span>
         </h1>
 
         {/* Subtitle */}
         <p className="mt-6 text-lg sm:text-xl text-slate-300 max-w-2xl mx-auto leading-relaxed">
-          Connect your Facebook page in seconds. Let Gemini AI answer customer queries 24/7, recommend packages, verify orders, and sync data straight to your database.
+          {h.subtitle}
         </p>
 
         {/* CTA Buttons */}
@@ -61,34 +66,32 @@ export default function Hero({ onGetStarted }) {
             onClick={onGetStarted}
             className="w-full sm:w-auto inline-flex items-center justify-center space-x-3 px-8 py-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base transition shadow-xl shadow-indigo-600/30"
           >
-            <span>Start Free Today</span>
+            <span>{h.primaryCta}</span>
             <ArrowRight className="w-5 h-5" />
           </button>
           <a
             href="#how-it-works"
             className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 font-semibold text-base transition"
           >
-            <span>See How it Works</span>
+            <span>{h.secondaryCta}</span>
           </a>
         </div>
 
         {/* Trust Points */}
         <div className="mt-12 flex flex-wrap items-center justify-center gap-6 sm:gap-10 text-xs sm:text-sm text-slate-400">
-          <div className="flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>Multi-Tenant Architecture</span>
-          </div>
-          <div className="flex items-center space-x-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Row-Level Security (RLS)</span>
-          </div>
-          <div className="flex items-center space-x-2">
-            <Zap className="w-4 h-4 text-emerald-400" />
-            <span>Instant Webhook Routing</span>
-          </div>
+          {badges.map((badgeText, idx) => {
+            const Icon = badgeIcons[idx % badgeIcons.length];
+            return (
+              <div key={idx} className="flex items-center space-x-2">
+                <Icon className="w-4 h-4 text-emerald-400" />
+                <span>{badgeText}</span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Large Animated Live Messenger Simulation */}
+        {h.simShowSimulation !== false && (
         <div className="mt-16 max-w-5xl mx-auto rounded-3xl border border-slate-800 bg-slate-900/80 shadow-2xl backdrop-blur-xl overflow-hidden text-left">
           {/* Messenger Window Header */}
           <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between">
@@ -101,12 +104,12 @@ export default function Hero({ onGetStarted }) {
               </div>
               <div>
                 <div className="flex items-center space-x-1.5">
-                  <h3 className="text-sm font-bold text-white tracking-tight">AudioCraft BD (Official Page)</h3>
+                  <h3 className="text-sm font-bold text-white tracking-tight">{h.simPageName}</h3>
                   <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">AI Bot</span>
                 </div>
                 <p className="text-[11px] text-slate-400 flex items-center space-x-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  <span>Active Now • Gemini 1.5 Flash Autopilot</span>
+                  <span>{h.simStatusText}</span>
                 </p>
               </div>
             </div>
@@ -252,6 +255,7 @@ export default function Hero({ onGetStarted }) {
             </button>
           </div>
         </div>
+        )}
       </div>
     </section>
   );
