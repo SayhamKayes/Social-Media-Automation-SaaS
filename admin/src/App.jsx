@@ -213,6 +213,10 @@ export default function App() {
         } else {
           setPackages(dbPackages);
         }
+      } else if (!pkgsErr && (!dbPackages || dbPackages.length === 0)) {
+        /* Auto-seed initial packages if subscription_packages table is empty */
+        await supabase.from('subscription_packages').upsert(INITIAL_DEFAULT_PACKAGES, { onConflict: 'id' });
+        setPackages(INITIAL_DEFAULT_PACKAGES);
       }
 
       /* 2. Fetch user profiles */
@@ -262,10 +266,30 @@ export default function App() {
 
       if (!settingsErr && dbSettings && dbSettings.length > 0) {
         const mergedSettings = {};
+        let pkgMirrorUpdatedAt = 0;
         dbSettings.forEach(item => {
           mergedSettings[item.setting_key] = item.setting_value;
+          if (item.setting_key === 'subscription_packages_config' && item.updated_at) {
+            pkgMirrorUpdatedAt = new Date(item.updated_at).getTime() || 0;
+          }
         });
         setSettings(prev => ({ ...prev, ...mergedSettings }));
+
+        if (mergedSettings.subscription_packages_config) {
+          try {
+            const parsedPkgs = JSON.parse(mergedSettings.subscription_packages_config);
+            if (Array.isArray(parsedPkgs) && parsedPkgs.length > 0) {
+              const dbLatest = Array.isArray(dbPackages) && dbPackages.length > 0
+                ? Math.max(...dbPackages.map(r => new Date(r.updated_at || 0).getTime() || 0))
+                : 0;
+              if (pkgsErr || !dbPackages?.length || pkgMirrorUpdatedAt > dbLatest) {
+                setPackages(parsedPkgs);
+              }
+            }
+          } catch {
+            /* ignore parse error */
+          }
+        }
       }
     } catch (err) {
       console.warn('Supabase fetch notice: using cached master data', err);
@@ -311,6 +335,9 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_settings' }, () => {
         fetchData();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscription_packages' }, () => {
+        fetchData();
+      })
       .subscribe();
 
     return () => {
@@ -320,35 +347,62 @@ export default function App() {
 
   /* Action: Update Subscription Package Tier */
   const handleUpdatePackage = async (updatedPackage) => {
-    setPackages(prev =>
-      prev.map(p => (p.id === updatedPackage.id ? { ...p, ...updatedPackage } : p))
-    );
+    const existingPkg = packages.find(p => p.id === updatedPackage.id) || {};
+    const nowIso = new Date().toISOString();
+    const mergedPkg = {
+      ...existingPkg,
+      ...updatedPackage,
+      pages_allowed: Number(updatedPackage.pages_allowed) || 1,
+      features: Array.isArray(updatedPackage.features) ? updatedPackage.features : [],
+      is_popular: Boolean(updatedPackage.is_popular),
+      updated_at: nowIso
+    };
+
+    const nextPackages = packages.map(p => (p.id === updatedPackage.id ? mergedPkg : p));
+    setPackages(nextPackages);
 
     if (isSupabaseConfigured()) {
       try {
-        const payload = {
-          name: updatedPackage.name,
-          badge: updatedPackage.badge || 'Standard',
-          price_bdt: updatedPackage.price_bdt,
-          price_usd: updatedPackage.price_usd,
-          period: updatedPackage.period || '/ mo',
-          pages_allowed: Number(updatedPackage.pages_allowed) || 1,
-          description: updatedPackage.description || '',
-          features: Array.isArray(updatedPackage.features) ? updatedPackage.features : [],
-          is_popular: Boolean(updatedPackage.is_popular),
-          updated_at: new Date().toISOString()
+        const upsertPayload = {
+          id: mergedPkg.id,
+          name: mergedPkg.name,
+          badge: mergedPkg.badge || 'Standard',
+          badge_color: mergedPkg.badge_color || 'bg-slate-800 text-slate-300',
+          price_bdt: mergedPkg.price_bdt,
+          price_usd: mergedPkg.price_usd || '$0',
+          period: mergedPkg.period || '/ mo',
+          pages_allowed: mergedPkg.pages_allowed,
+          description: mergedPkg.description || '',
+          features: mergedPkg.features,
+          is_popular: mergedPkg.is_popular,
+          display_order: Number(mergedPkg.display_order) || 1,
+          updated_at: nowIso
         };
 
-        const { error } = await supabase
+        const { error: pkgErr } = await supabase
           .from('subscription_packages')
-          .update(payload)
-          .eq('id', updatedPackage.id);
+          .upsert(upsertPayload, { onConflict: 'id' });
 
-        if (error) throw error;
+        /* Also mirror full packages array to platform_settings so public landing page always receives the latest edits */
+        const { error: settingsErr } = await supabase
+          .from('platform_settings')
+          .upsert(
+            {
+              setting_key: 'subscription_packages_config',
+              setting_value: JSON.stringify(nextPackages),
+              description: 'Live Subscription Packages Sync Mirror',
+              updated_at: nowIso
+            },
+            { onConflict: 'setting_key' }
+          );
+
+        if (pkgErr && settingsErr) {
+          throw pkgErr;
+        }
         showToast(`Tier "${updatedPackage.name}" saved! Live landing page updated.`);
       } catch (err) {
         console.error('Failed to update package in Supabase:', err);
-        showToast('Saved locally', 'info');
+        showToast('Failed to save package to Supabase: ' + (err.message || 'Check database permissions'), 'info');
       }
     } else {
       showToast(`Tier "${updatedPackage.name}" updated in local state`);
