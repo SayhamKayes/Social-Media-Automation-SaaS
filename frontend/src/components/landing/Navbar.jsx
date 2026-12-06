@@ -1,7 +1,10 @@
 import React from 'react';
 import { Bot, ArrowRight } from 'lucide-react';
+import { DEFAULT_LANDING_CONFIG } from '../../lib/landingContent';
 
-export default function Navbar({ onOpenAuth, onGoToDashboard, user }) {
+export default function Navbar({ onOpenAuth, onGoToDashboard, user, brand = DEFAULT_LANDING_CONFIG.brand }) {
+  const b = { ...DEFAULT_LANDING_CONFIG.brand, ...(brand || {}) };
+
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -27,7 +30,7 @@ export default function Navbar({ onOpenAuth, onGoToDashboard, user }) {
             <Bot className="w-6 h-6 text-white" />
           </div>
           <span className="text-xl font-bold tracking-tight text-white group-hover:text-slate-100 transition">
-            AutoReply <span className="text-indigo-400">AI</span>
+            {b.firstWord} <span className="text-indigo-400">{b.accentWord}</span>
           </span>
         </button>
 
@@ -38,21 +41,21 @@ export default function Navbar({ onOpenAuth, onGoToDashboard, user }) {
             onClick={(e) => scrollToSection(e, 'features')}
             className="hover:text-white transition"
           >
-            Features
+            {b.navFeatures}
           </a>
           <a
             href="#how-it-works"
             onClick={(e) => scrollToSection(e, 'how-it-works')}
             className="hover:text-white transition"
           >
-            How it Works
+            {b.navHowItWorks}
           </a>
           <a
             href="#pricing"
             onClick={(e) => scrollToSection(e, 'pricing')}
             className="hover:text-white transition"
           >
-            Pricing
+            {b.navPricing}
           </a>
         </nav>
 
@@ -62,7 +65,7 @@ export default function Navbar({ onOpenAuth, onGoToDashboard, user }) {
               onClick={onGoToDashboard}
               className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-600/30"
             >
-              <span>Go to Dashboard</span>
+              <span>{b.dashboardLabel}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -71,13 +74,13 @@ export default function Navbar({ onOpenAuth, onGoToDashboard, user }) {
                 onClick={() => onOpenAuth('login')}
                 className="text-sm font-semibold text-slate-300 hover:text-white transition px-4 py-2"
               >
-                Log In
+                {b.loginLabel}
               </button>
               <button
                 onClick={() => onOpenAuth('signup')}
                 className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-600/30"
               >
-                <span>Get Started Free</span>
+                <span>{b.ctaLabel}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </>
