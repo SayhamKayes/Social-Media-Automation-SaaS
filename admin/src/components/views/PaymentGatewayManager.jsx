@@ -112,24 +112,40 @@ export default function PaymentGatewayManager() {
   const fetchPaymentSettings = async () => {
     if (!isSupabaseConfigured()) return;
     try {
-      const { data, error } = await supabase
-        .from('payment_settings')
-        .select('*');
+      const [settingsRes, rowsRes] = await Promise.all([
+        supabase
+          .from('platform_settings')
+          .select('setting_value')
+          .eq('setting_key', 'payment_gateways_config')
+          .maybeSingle(),
+        supabase.from('payment_settings').select('*')
+      ]);
 
-      if (!error && data && data.length > 0) {
-        setMethods(prev => {
-          const updated = { ...prev };
-          data.forEach(item => {
+      setMethods(prev => {
+        const updated = { ...prev };
+        if (!rowsRes.error && rowsRes.data && rowsRes.data.length > 0) {
+          rowsRes.data.forEach(item => {
             if (updated[item.method_id]) {
-              updated[item.method_id] = {
-                ...updated[item.method_id],
-                ...item
-              };
+              updated[item.method_id] = { ...updated[item.method_id], ...item };
             }
           });
-          return updated;
-        });
-      }
+        }
+        if (!settingsRes.error && settingsRes.data?.setting_value) {
+          try {
+            const parsed = JSON.parse(settingsRes.data.setting_value);
+            if (parsed && typeof parsed === 'object') {
+              Object.entries(parsed).forEach(([k, val]) => {
+                if (updated[k] && val && typeof val === 'object') {
+                  updated[k] = { ...updated[k], ...val };
+                }
+              });
+            }
+          } catch {
+            /* ignore malformed JSON */
+          }
+        }
+        return updated;
+      });
     } catch (err) {
       console.warn('Notice: using master cached payment settings:', err);
     }
@@ -160,6 +176,22 @@ export default function PaymentGatewayManager() {
 
     try {
       if (isSupabaseConfigured()) {
+        /* 1. Save single source of truth JSON to platform_settings for instant cross-browser Landing & Checkout sync */
+        const { error: cfgErr } = await supabase
+          .from('platform_settings')
+          .upsert(
+            {
+              setting_key: 'payment_gateways_config',
+              setting_value: JSON.stringify(methods),
+              description: 'Master Payment Gateways (bKash, Nagad, Rocket, SSLCOMMERZ)',
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'setting_key' }
+          );
+
+        if (cfgErr) throw cfgErr;
+
+        /* 2. Sync rows into payment_settings safely without invalid onConflict target */
         const rows = Object.values(methods).map((m, index) => ({
           method_id: m.method_id,
           name: m.name,
@@ -175,14 +207,29 @@ export default function PaymentGatewayManager() {
           updated_at: new Date().toISOString()
         }));
 
-        const { error } = await supabase
-          .from('payment_settings')
-          .upsert(rows, { onConflict: 'method_id' });
+        await Promise.all(
+          rows.map(async (row) => {
+            try {
+              const { data: existing } = await supabase
+                .from('payment_settings')
+                .select('id')
+                .eq('method_id', row.method_id)
+                .limit(1)
+                .maybeSingle();
 
-        if (error) throw error;
+              if (existing?.id) {
+                await supabase.from('payment_settings').update(row).eq('id', existing.id);
+              } else {
+                await supabase.from('payment_settings').insert(row);
+              }
+            } catch {
+              /* non-blocking secondary sync */
+            }
+          })
+        );
       }
 
-      setSaveSuccessMsg('Platform Master Payment Configuration successfully updated and live across client checkouts!');
+      setSaveSuccessMsg('Platform Master Payment Configuration successfully updated and live across Landing Page & client checkouts!');
       setTimeout(() => setSaveSuccessMsg(''), 4500);
     } catch (err) {
       setSaveErrorMsg(err.message || 'Failed to persist master payment settings.');
