@@ -12,6 +12,7 @@ import PagesOversight from './components/views/PagesOversight';
 import AdminAIAgentsManager from './components/views/AdminAIAgentsManager';
 import GlobalOrdersView from './components/views/GlobalOrdersView';
 import SystemSettings from './components/views/SystemSettings';
+import LandingCMSManager from './components/views/LandingCMSManager';
 import StaffAccessManager from './components/views/StaffAccessManager';
 import AdminProfileSmtp from './components/views/AdminProfileSmtp';
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
@@ -143,7 +144,7 @@ export default function App() {
     if (tabId === 'payment_ledger') {
       setLedgerVisited(true);
     }
-    if (tabId === 'users' || tabId === 'overview' || tabId === 'pages' || tabId === 'ai_agents') {
+    if (['users', 'overview', 'pages', 'ai_agents', 'packages', 'landing_cms', 'payment_gateway'].includes(tabId)) {
       fetchData();
     }
   };
@@ -202,10 +203,7 @@ export default function App() {
             feats.includes('Sub-Client Management') ||
             feats.includes('Master Lead Audit') ||
             feats.includes('Knowledge Library') ||
-            feats.includes('Knowledge Packs') ||
-            feats.includes('1K / Month') ||
-            (pkg.id === 'agency' && feats.includes('1M / Month')) ||
-            !feats.includes('Connect Account:')
+            feats.includes('Knowledge Packs')
           );
         });
 
@@ -764,10 +762,12 @@ export default function App() {
           updated_at: new Date().toISOString()
         }));
 
-        await supabase.from('platform_settings').upsert(rows, { onConflict: 'setting_key' });
+        const { error } = await supabase.from('platform_settings').upsert(rows, { onConflict: 'setting_key' });
+        if (error) throw error;
         showToast('Master platform settings updated and persisted successfully');
       } catch (err) {
-        showToast('Settings saved to local storage', 'info');
+        console.error('Failed to persist settings:', err);
+        showToast('Failed to save to Supabase: ' + (err.message || 'Check database permissions'), 'info');
       }
     } else {
       showToast('Master settings updated');
@@ -885,6 +885,13 @@ export default function App() {
 
             {activeTab === 'payment_gateway' && (
               <PaymentGatewayManager />
+            )}
+
+            {activeTab === 'landing_cms' && (
+              <LandingCMSManager
+                settings={settings}
+                onSaveSettings={handleSaveSettings}
+              />
             )}
 
             {activeTab === 'pages' && (
