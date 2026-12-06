@@ -64,6 +64,7 @@ export default function StaffAccessManager({
     { id: 'users', name: 'User Management' },
     { id: 'packages', name: 'Subscription Tiers' },
     { id: 'payment_gateway', name: 'Payment Gateway & MFS' },
+    { id: 'landing_cms', name: 'Landing Page CMS' },
     { id: 'pages', name: 'Connected Apps' },
     { id: 'ai_agents', name: 'AI Agents' },
     { id: 'orders', name: 'Global Orders & Leads' },
