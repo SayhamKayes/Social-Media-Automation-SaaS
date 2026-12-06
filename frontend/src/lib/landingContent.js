@@ -313,18 +313,44 @@ export const mergePaymentGateways = (platformJson, paymentSettingsRows = []) => 
   return merged;
 };
 
-/* Fetch live public packages from Supabase without overwriting custom Admin edits */
+/* Fetch live public packages from Supabase (comparing subscription_packages & platform_settings mirror) */
 export const fetchLivePackages = async () => {
   if (!isSupabaseConfigured()) return DEFAULT_PACKAGES;
   try {
-    const { data, error } = await supabase
-      .from('subscription_packages')
-      .select('*')
-      .order('display_order', { ascending: true });
+    const [pkgRes, mirrorRes] = await Promise.all([
+      supabase
+        .from('subscription_packages')
+        .select('*')
+        .order('display_order', { ascending: true }),
+      supabase
+        .from('platform_settings')
+        .select('setting_value, updated_at')
+        .eq('setting_key', 'subscription_packages_config')
+        .maybeSingle()
+    ]);
 
-    if (!error && data && data.length > 0) {
-      return data;
+    const tableRows = !pkgRes.error && Array.isArray(pkgRes.data) && pkgRes.data.length > 0 ? pkgRes.data : null;
+    let mirrorRows = null;
+    if (!mirrorRes.error && mirrorRes.data?.setting_value) {
+      try {
+        const parsed = JSON.parse(mirrorRes.data.setting_value);
+        if (Array.isArray(parsed) && parsed.length > 0) mirrorRows = parsed;
+      } catch {
+        mirrorRows = null;
+      }
     }
+
+    if (tableRows && mirrorRows) {
+      const tableLatest = Math.max(...tableRows.map(r => new Date(r.updated_at || 0).getTime() || 0));
+      const mirrorLatest = Math.max(
+        new Date(mirrorRes.data?.updated_at || 0).getTime() || 0,
+        ...mirrorRows.map(r => new Date(r.updated_at || 0).getTime() || 0)
+      );
+      return mirrorLatest > tableLatest ? mirrorRows : tableRows;
+    }
+
+    if (mirrorRows) return mirrorRows;
+    if (tableRows) return tableRows;
   } catch {
     /* fallback cleanly */
   }
