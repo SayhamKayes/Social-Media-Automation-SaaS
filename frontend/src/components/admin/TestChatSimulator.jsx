@@ -5,20 +5,36 @@ import {
   getLocalQuotaUsage,
   fetchSupabaseQuotaUsage,
   getEffectiveUserQuota,
-  incrementQuotaUsage,
   resolveDynamicSystemPrompt
 } from '../../lib/knowledgeLibrary';
+import {
+  DEFAULT_FLOW_CONFIG,
+  DEFAULT_AI_COST_POLICY,
+  mergeFlowConfig,
+  renderBrandTemplate,
+  evaluateFlowTurn
+} from '../../lib/flowEngine';
 
-export default function TestChatSimulator({ pages = [], selectedPage = null, userProfile = null, onUpgradePlan }) {
+export default function TestChatSimulator({
+  pages = [],
+  selectedPage = null,
+  userProfile = null,
+  onUpgradePlan
+}) {
   const userId = userProfile?.id || 'default';
   const availablePages = pages.length > 0 ? pages : selectedPage ? [selectedPage] : [];
   const [activePageId, setActivePageId] = useState(availablePages[0]?.page_id || '');
   const activePage = availablePages.find(p => p.page_id === activePageId) || availablePages[0] || null;
 
   const [usage, setUsage] = useState(() => getLocalQuotaUsage(userId));
-  const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem('saas_gemini_api_key') || '');
+  const [platformGeminiKey, setPlatformGeminiKey] = useState('');
+  const [byokGeminiKey, setByokGeminiKey] = useState(() => localStorage.getItem('saas_gemini_api_key') || '');
   const [masterSystemPrompt, setMasterSystemPrompt] = useState('');
   const [businessProfile, setBusinessProfile] = useState(null);
+  const [flowConfig, setFlowConfig] = useState(DEFAULT_FLOW_CONFIG);
+  const [aiCostPolicy, setAiCostPolicy] = useState(DEFAULT_AI_COST_POLICY);
+  const [sessionState, setSessionState] = useState({ current_step: 'IDLE', data: {} });
+  const [simulatedOrders, setSimulatedOrders] = useState([]);
 
   useEffect(() => {
     if (!activePageId && availablePages.length > 0) {
@@ -43,11 +59,23 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
     };
   }, [userId]);
 
-  /* Fetch live Gemini Key, Master Prompt, and Page Business Profile from Supabase */
+  /* Fetch live Gemini Keys, Cost Policy, Default Flow, Page Flow Config & Business Profile */
   useEffect(() => {
     if (!isSupabaseConfigured()) return;
-    const keys = ['gemini_api_key', 'master_ai_system_prompt'];
-    if (activePage?.page_id) keys.push(`business_profile_${activePage.page_id}`);
+    const keys = [
+      'gemini_api_key',
+      'master_ai_system_prompt',
+      'ai_cost_policy',
+      'default_bot_flow_template'
+    ];
+    if (userId && userId !== 'default') {
+      keys.push(`user_gemini_key_${userId}`);
+      keys.push(`user_bot_mode_${userId}`);
+    }
+    if (activePage?.page_id) {
+      keys.push(`business_profile_${activePage.page_id}`);
+      keys.push(`flow_cfg_${activePage.page_id}`);
+    }
 
     supabase
       .from('platform_settings')
@@ -55,23 +83,48 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
       .in('setting_key', keys)
       .then(({ data }) => {
         if (!data) return;
+        const map = {};
         data.forEach((row) => {
-          if (row.setting_key === 'gemini_api_key' && row.setting_value?.trim() && !localStorage.getItem('saas_gemini_api_key')) {
-            setGeminiApiKey(row.setting_value.trim());
-          }
-          if (row.setting_key === 'master_ai_system_prompt' && row.setting_value) {
-            setMasterSystemPrompt(row.setting_value);
-          }
-          if (activePage?.page_id && row.setting_key === `business_profile_${activePage.page_id}` && row.setting_value) {
-            try {
-              setBusinessProfile(JSON.parse(row.setting_value));
-            } catch {
-              setBusinessProfile(null);
-            }
-          }
+          map[row.setting_key] = row.setting_value;
         });
+
+        if (map.gemini_api_key?.trim()) setPlatformGeminiKey(map.gemini_api_key.trim());
+        if (userId && Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)) {
+          const cleanUserKey = (map[`user_gemini_key_${userId}`] || '').trim();
+          setByokGeminiKey(cleanUserKey);
+          if (cleanUserKey) localStorage.setItem('saas_gemini_api_key', cleanUserKey);
+          else localStorage.removeItem('saas_gemini_api_key');
+        }
+        if (map.master_ai_system_prompt) setMasterSystemPrompt(map.master_ai_system_prompt);
+        if (map.ai_cost_policy) {
+          try {
+            setAiCostPolicy({ ...DEFAULT_AI_COST_POLICY, ...JSON.parse(map.ai_cost_policy) });
+          } catch {
+            /* ignore */
+          }
+        }
+        if (activePage?.page_id && map[`business_profile_${activePage.page_id}`]) {
+          try {
+            setBusinessProfile(JSON.parse(map[`business_profile_${activePage.page_id}`]));
+          } catch {
+            setBusinessProfile(null);
+          }
+        }
+        const rawPageFlow = activePage?.page_id ? map[`flow_cfg_${activePage.page_id}`] : null;
+        const resolvedFlow = mergeFlowConfig(rawPageFlow, map.default_bot_flow_template);
+        let parsedPageFlow = null;
+        try {
+          if (rawPageFlow) parsedPageFlow = JSON.parse(rawPageFlow);
+        } catch {
+          parsedPageFlow = null;
+        }
+        const userAssignedMode = userId ? map[`user_bot_mode_${userId}`] : '';
+        if (!parsedPageFlow?.botMode && userAssignedMode) {
+          resolvedFlow.botMode = userAssignedMode;
+        }
+        setFlowConfig(resolvedFlow);
       });
-  }, [activePage?.page_id]);
+  }, [activePage?.page_id, userId]);
 
   const effectiveQuota = getEffectiveUserQuota(userProfile, usage);
   const resetDateFormatted = effectiveQuota.nextResetDate.toLocaleDateString('en-US', {
@@ -92,59 +145,151 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
 
   const brandName = businessProfile?.brandName || activePage?.page_name || 'AutoReply Sales Desk';
 
-  const [messages, setMessages] = useState([
-    {
-      sender: 'bot',
-      text: isFreeTrialExpired
-        ? 'Notice: Your 1-Month Free Trial has expired. Automated AI responses are halted. Please upgrade to a paid package to test and deploy.'
-        : `Hello! Welcome to ${brandName}. How can I assist you today?`
-    }
-  ]);
+  const makeInitialMessage = (targetBrand = brandName, cfg = flowConfig) => ({
+    sender: 'bot',
+    source: 'flow',
+    tokensUsed: 0,
+    text: isFreeTrialExpired
+      ? 'Notice: Your 1-Month Free Trial has expired. Automated responses are halted. Please upgrade to a paid package to test and deploy.'
+      : renderBrandTemplate(cfg.welcomeMessage, { businessName: targetBrand }),
+    buttons: isFreeTrialExpired ? [] : (cfg.menuButtons || []).slice(0, 10)
+  });
+
+  const [messages, setMessages] = useState(() => [makeInitialMessage()]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
   const handleReset = (nextBrand = brandName) => {
-    setMessages([
-      {
-        sender: 'bot',
-        text: isFreeTrialExpired
-          ? 'Notice: Your 1-Month Free Trial has expired. Automated AI responses are halted. Please upgrade to a paid package to test and deploy.'
-          : `Hello! Welcome to ${nextBrand}. How can I assist you today?`
-      }
-    ]);
+    setSessionState({ current_step: 'IDLE', data: {} });
+    setSimulatedOrders([]);
+    setMessages([makeInitialMessage(nextBrand, flowConfig)]);
   };
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    if (!inputText.trim()) return;
+  const processUserTurn = async (textToSend, payloadId = '') => {
+    const cleanText = String(textToSend || '').trim();
+    if (!cleanText && !payloadId) return;
 
     if (isFreeTrialExpired) {
       setMessages((prev) => [
         ...prev,
-        { sender: 'user', text: inputText.trim() },
-        { sender: 'bot', text: 'Service Halted: Your 1-Month Free Trial has ended. Please upgrade and pay for a package to reactivate AI sales responses.' }
+        { sender: 'user', text: cleanText },
+        { sender: 'bot', source: 'system', text: 'Service Halted: Your 1-Month Free Trial has ended. Please upgrade and pay for a package to reactivate responses.' }
       ]);
-      setInputText('');
       return;
     }
 
     if (isQuotaExhausted) {
       setMessages((prev) => [
         ...prev,
-        { sender: 'user', text: inputText.trim() },
-        { sender: 'bot', text: `Token / Message Limit Reached: Your monthly quota (${effectiveQuota.tokenLimit.toLocaleString()} Tokens) has been fully used. Your quota will automatically reset on ${resetDateFormatted}, or you can upgrade your plan to top up extra tokens immediately.` }
+        { sender: 'user', text: cleanText },
+        { sender: 'bot', source: 'system', text: `Quota Reached: Your monthly limit (${effectiveQuota.tokenLimit.toLocaleString()} Tokens) has been fully used. Resets on ${resetDateFormatted}.` }
       ]);
-      setInputText('');
       return;
     }
 
-    const userMsg = inputText.trim();
-    const conversationBeforeSend = [...messages, { sender: 'user', text: userMsg }];
+    const conversationBeforeSend = [...messages, { sender: 'user', text: cleanText }];
     setMessages(conversationBeforeSend);
-    setInputText('');
     setIsTyping(true);
 
-    const effectiveKey = (localStorage.getItem('saas_gemini_api_key') || geminiApiKey || '').trim();
+    const activeByok = (byokGeminiKey || localStorage.getItem('saas_gemini_api_key') || '').trim();
+    const flowOutcome = evaluateFlowTurn({
+      inputText: cleanText,
+      payloadId,
+      flowConfig,
+      sessionState,
+      businessName: brandName,
+      businessProfile,
+      knowledgeBase: activePage?.knowledge_base || '',
+      aiCostPolicy,
+      planTier: userProfile?.plan_tier || 'free',
+      hasByokKey: Boolean(activeByok),
+      hasPlatformKey: Boolean(platformGeminiKey)
+    });
+
+    setSessionState(flowOutcome.nextSession || { current_step: 'IDLE', data: {} });
+
+    /* Test Mode Only: Keep simulated order strictly in temporary Simulator state (never save to real Orders & Leads DB) */
+    if (flowOutcome.completedOrder) {
+      setSimulatedOrders((prev) => [
+        {
+          order_id: flowOutcome.completedOrder.order_id,
+          customer_name: flowOutcome.completedOrder.customer_name,
+          phone_number: flowOutcome.completedOrder.phone_number,
+          selected_package: flowOutcome.completedOrder.selected_package,
+          order_status: 'Simulated (Test Mode)',
+          created_at: new Date().toISOString()
+        },
+        ...prev
+      ]);
+    }
+
+    /* 1. Handled by Flow Engine (including Order Status preview inside Test Mode) */
+    if (flowOutcome.handledByFlow) {
+      let finalReplyText = flowOutcome.replyText || '';
+
+      if (flowOutcome.route === 'TRACK_ORDER') {
+        const qOrderId = flowOutcome.orderQuery?.orderId || '';
+        const qPhone = flowOutcome.orderQuery?.phone || '';
+        const localHits = simulatedOrders.filter((o) => {
+          if (qOrderId) return String(o.order_id || '').toUpperCase().includes(qOrderId.toUpperCase());
+          if (qPhone) return String(o.phone_number || '').includes(qPhone);
+          return true;
+        });
+        let foundOrders = [...localHits];
+
+        if (foundOrders.length === 0 && isSupabaseConfigured() && activePage?.page_id && (qOrderId || qPhone)) {
+          try {
+            let query = supabase
+              .from('orders')
+              .select('order_id, customer_name, phone_number, selected_package, order_status, total_amount_bdt, created_at')
+              .eq('page_id', activePage.page_id)
+              .order('created_at', { ascending: false })
+              .limit(3);
+
+            if (qOrderId) {
+              query = query.ilike('order_id', `%${qOrderId}%`);
+            } else if (qPhone) {
+              query = query.ilike('phone_number', `%${qPhone}%`);
+            }
+
+            const { data } = await query;
+            if (Array.isArray(data)) foundOrders = data;
+          } catch {
+            foundOrders = [];
+          }
+        }
+
+        if (foundOrders.length > 0) {
+          const lines = foundOrders.map((o) => {
+            const dt = o.created_at ? new Date(o.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+            return `• Order ID: ${o.order_id}\n  প্যাকেজ: ${o.selected_package || 'Standard'}\n  বর্তমান স্ট্যাটাস: ${o.order_status || 'Confirmed'}${dt ? `\n  তারিখ: ${dt}` : ''}`;
+          });
+          finalReplyText = `আপনার সর্বশেষ অর্ডারের তথ্য (${brandName}):\n\n${lines.join('\n\n')}`;
+        } else {
+          finalReplyText = qOrderId || qPhone
+            ? `দুঃখিত, "${qOrderId || qPhone}" এর সাথে মিলে এমন কোনো অর্ডার এখনো খুঁজে পাওয়া যায়নি। অনুগ্রহ করে সঠিক Order ID (যেমন ORD-12345) অথবা অর্ডারে ব্যবহৃত ফোন নম্বর দিন।`
+            : 'আপনার অর্ডার স্ট্যাটাস জানতে অনুগ্রহ করে আপনার Order ID (যেমন ORD-12345) অথবা মোবাইল নম্বরটি লিখুন।';
+        }
+      }
+
+      setTimeout(() => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            sender: 'bot',
+            source: 'flow',
+            tokensUsed: 0,
+            text: finalReplyText,
+            buttons: flowOutcome.buttons || []
+          }
+        ]);
+        setIsTyping(false);
+      }, 280);
+      return;
+    }
+
+    /* 2. Hybrid AI Fallback (Uses user's BYOK key first, else Platform key if tier allows) */
+    const effectiveKey = activeByok || platformGeminiKey;
     const compiledSystemInstruction = resolveDynamicSystemPrompt(
       activePage?.system_prompt || masterSystemPrompt,
       activePage || { page_name: brandName },
@@ -154,7 +299,7 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
     if (effectiveKey) {
       try {
         const contents = conversationBeforeSend
-          .slice(-10)
+          .slice(-8)
           .map((m) => ({
             role: m.sender === 'user' ? 'user' : 'model',
             parts: [{ text: m.text }]
@@ -168,7 +313,7 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: compiledSystemInstruction }] },
               contents,
-              generationConfig: { temperature: 0.4, maxOutputTokens: 700 }
+              generationConfig: { temperature: 0.4, maxOutputTokens: 600 }
             })
           }
         );
@@ -177,18 +322,21 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
           const data = await res.json();
           const botReply =
             data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-            `Thank you for reaching out to ${brandName}! How can I help you today?`;
+            renderBrandTemplate(flowConfig.fallbackMessage, { businessName: brandName });
           const usedTokens =
             Number(data?.usageMetadata?.totalTokenCount) ||
-            Math.max(250, Math.round((compiledSystemInstruction.length + userMsg.length + botReply.length) / 3));
+            Math.max(250, Math.round((compiledSystemInstruction.length + cleanText.length + botReply.length) / 3));
 
-          const updatedUsage = await incrementQuotaUsage(userId, {
-            messages: 1,
-            tokens: usedTokens,
-            posts: 0
-          });
-          setUsage(updatedUsage);
-          setMessages((prev) => [...prev, { sender: 'bot', text: botReply.trim() }]);
+          setMessages((prev) => [
+            ...prev,
+            {
+              sender: 'bot',
+              source: activeByok ? 'byok_ai' : 'platform_ai',
+              tokensUsed: usedTokens,
+              text: botReply.trim(),
+              buttons: []
+            }
+          ]);
           setIsTyping(false);
           return;
         }
@@ -197,38 +345,35 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
       }
     }
 
-    /* Offline / No-Key Fallback using Brand Identity & Knowledge Base */
-    const estimatedTokens = Math.max(180, userMsg.length * 6 + 240);
-    const updatedUsage = await incrementQuotaUsage(userId, {
-      messages: 1,
-      tokens: estimatedTokens,
-      posts: 0
-    });
-    setUsage(updatedUsage);
-
-    setTimeout(() => {
-      const lower = userMsg.toLowerCase();
-      let botReply = `Thank you for contacting ${brandName}!`;
-      if (lower.includes('who') || lower.includes('কে') || lower.includes('ke')) {
-        botReply = `আমি ${brandName} এর একজন অফিসিয়াল সেলস ও কাস্টমার সাপোর্ট প্রতিনিধি। ${businessProfile?.tagline || ''} আপনাকে কীভাবে সাহায্য করতে পারি?`;
-      } else if (businessProfile?.servicesOffered) {
-        botReply = `${brandName} এ আমরা ${businessProfile.servicesOffered} সার্ভিসগুলো প্রদান করছি। আপনি কোন প্যাকেজ বা সার্ভিস সম্পর্কে জানতে চাচ্ছেন?`;
-      } else {
-        botReply = `Thank you for asking ${brandName}! Could you tell me a bit more about your requirements so I can recommend the right package?`;
+    /* Fallback if Gemini key rejected or network error (Simulator does not count toward live message quota) */
+    setMessages((prev) => [
+      ...prev,
+      {
+        sender: 'bot',
+        source: 'flow',
+        tokensUsed: 0,
+        text: renderBrandTemplate(flowConfig.fallbackMessage, { businessName: brandName }),
+        buttons: (flowConfig.menuButtons || []).slice(0, 10)
       }
+    ]);
+    setIsTyping(false);
+  };
 
-      setMessages((prev) => [...prev, { sender: 'bot', text: botReply }]);
-      setIsTyping(false);
-    }, 650);
+  const handleSend = async (e) => {
+    e.preventDefault();
+    if (!inputText.trim() || isTyping) return;
+    const msg = inputText.trim();
+    setInputText('');
+    await processUserTurn(msg, '');
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-white tracking-tight">Interactive Chat Simulator</h2>
+          <h2 className="text-2xl font-bold text-white tracking-tight">Interactive Flow &amp; AI Chat Simulator</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Test your live AI brand identity, uploaded business knowledge, and response behavior before customers message you.
+            Test automated button flows, keyword rules, multi-step orders, and AI responses live.
           </p>
         </div>
 
@@ -270,7 +415,7 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
                 1-Month Free Trial Expired (Payment Required)
               </p>
               <p className="text-xs text-amber-300/80 mt-0.5 leading-relaxed">
-                Your 30-day trial period has ended. Live prompt simulations and bot responses are paused until a subscription is activated.
+                Your 30-day trial period has ended. Automated responses are paused until a subscription is activated.
               </p>
             </div>
           </div>
@@ -286,7 +431,7 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
         </div>
       )}
 
-      <div className="max-w-2xl mx-auto rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-2xl flex flex-col h-[540px]">
+      <div className="max-w-2xl mx-auto rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-2xl flex flex-col h-[560px]">
         {/* Messenger Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
@@ -294,68 +439,64 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
               <Bot className="w-4 h-4 text-white" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <p className="text-xs font-bold text-white">{brandName}</p>
-                {geminiApiKey ? (
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold">
-                    Live Gemini 2.5 Flash
-                  </span>
-                ) : (
-                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-bold">
-                    Preview Mode
-                  </span>
-                )}
-              </div>
+              <p className="text-xs font-bold text-white">{brandName}</p>
               <p className="text-[10px] text-emerald-400 font-medium">
-                {activePage?.knowledge_base ? '● Business Knowledge Loaded' : '● Typically replies instantly'}
+                {sessionState.current_step !== 'IDLE'
+                  ? `● Order Step: ${sessionState.current_step}`
+                  : '● Click buttons below or type a message'}
               </p>
             </div>
-          </div>
-          <div className="flex items-center space-x-2 text-[11px] font-mono">
-            <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              Msg Left: {effectiveQuota.messagesRemaining.toLocaleString()}
-            </span>
-            <span className={`px-2 py-0.5 rounded border ${
-              effectiveQuota.isTokenExhausted
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/30 font-bold'
-                : 'bg-purple-500/10 text-purple-300 border-purple-500/20'
-            }`}>
-              Tokens Left: {effectiveQuota.tokensRemaining.toLocaleString()} (Used: {effectiveQuota.tokensUsed.toLocaleString()})
-            </span>
           </div>
         </div>
 
         {/* Message Bubble Feed */}
-        <div className="flex-1 p-5 overflow-y-auto space-y-3.5">
+        <div className="flex-1 p-5 overflow-y-auto space-y-4">
           {messages.map((msg, idx) => (
-            <div
-              key={idx}
-              className={`flex items-start gap-2.5 ${msg.sender === 'user' ? 'flex-row-reverse' : ''}`}
-            >
-              <div
-                className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs ${
-                  msg.sender === 'user' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
-                }`}
-              >
-                {msg.sender === 'user' ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
+            <div key={idx} className="space-y-2">
+              <div className={`flex items-start gap-2.5 ${msg.sender === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div
+                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs ${
+                    msg.sender === 'user' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {msg.sender === 'user' ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
+                </div>
+
+                <div className="space-y-1 max-w-[82%]">
+                  <div
+                    className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed whitespace-pre-line shadow-sm ${
+                      msg.sender === 'user'
+                        ? 'bg-indigo-600 text-white rounded-tr-none'
+                        : 'bg-slate-800/90 text-slate-200 border border-slate-700/60 rounded-tl-none'
+                    }`}
+                  >
+                    {msg.text}
+                  </div>
+                </div>
               </div>
 
-              <div
-                className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed max-w-[80%] whitespace-pre-line shadow-sm ${
-                  msg.sender === 'user'
-                    ? 'bg-indigo-600 text-white rounded-tr-none'
-                    : 'bg-slate-800/90 text-slate-200 border border-slate-700/60 rounded-tl-none'
-                }`}
-              >
-                {msg.text}
-              </div>
+              {/* Interactive Quick Reply Menu Buttons */}
+              {msg.sender === 'bot' && Array.isArray(msg.buttons) && msg.buttons.length > 0 && idx === messages.length - 1 && !isTyping && (
+                <div className="flex flex-wrap gap-2 pl-9">
+                  {msg.buttons.map((btn, bIdx) => (
+                    <button
+                      key={btn.id || bIdx}
+                      type="button"
+                      onClick={() => processUserTurn(btn.title, btn.id || btn.action)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/30 text-xs font-bold transition shadow-sm"
+                    >
+                      {btn.title}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
 
           {isTyping && (
             <div className="flex items-center space-x-2 text-slate-500 text-xs italic pl-9">
               <Sparkles className="w-3.5 h-3.5 animate-spin text-purple-400" />
-              <span className="animate-pulse">{brandName} representative is typing...</span>
+              <span className="animate-pulse">{brandName} is responding...</span>
             </div>
           )}
         </div>
@@ -366,7 +507,7 @@ export default function TestChatSimulator({ pages = [], selectedPage = null, use
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder={`Ask ${brandName} (e.g. 'তুমি কে?', 'তোমাদের প্যাকেজ কী কী?')...`}
+            placeholder={`Type a message or click a button above (${brandName})...`}
             className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-xs placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition"
           />
           <button
