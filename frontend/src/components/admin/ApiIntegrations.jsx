@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 
-export default function ApiIntegrations({ pages = [] }) {
+export default function ApiIntegrations({ pages = [], userProfile = null }) {
+  const userId = userProfile?.id || '';
   const [copiedField, setCopiedField] = useState(null);
   const [savedSuccess, setSavedSuccess] = useState('');
   
@@ -75,7 +76,12 @@ export default function ApiIntegrations({ pages = [] }) {
             if (map.verify_token) setVerifyToken(map.verify_token);
             if (map.meta_app_id) setMetaAppId(map.meta_app_id);
             if (map.meta_app_secret) setMetaAppSecret(map.meta_app_secret);
-            if (map.gemini_api_key) setGeminiApiKey(map.gemini_api_key);
+            if (userId && Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)) {
+              const dbKey = (map[`user_gemini_key_${userId}`] || '').trim();
+              setGeminiApiKey(dbKey);
+              if (dbKey) localStorage.setItem('saas_gemini_api_key', dbKey);
+              else localStorage.removeItem('saas_gemini_api_key');
+            }
           } else {
             /* Load saved user overrides */
             setWebhookUrl(localStorage.getItem('saas_webhook_url') || map.webhook_url || '');
@@ -83,7 +89,10 @@ export default function ApiIntegrations({ pages = [] }) {
             setVerifyToken(localStorage.getItem('saas_verify_token') || map.verify_token || 'socialsaas_secret');
             setMetaAppId(localStorage.getItem('saas_meta_app_id') || '');
             setMetaAppSecret(localStorage.getItem('saas_meta_app_secret') || '');
-            setGeminiApiKey(localStorage.getItem('saas_gemini_api_key') || '');
+            const savedUserKey = userId && Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)
+              ? (map[`user_gemini_key_${userId}`] || '').trim()
+              : (localStorage.getItem('saas_gemini_api_key') || '');
+            setGeminiApiKey(savedUserKey);
           }
         }
       } catch (err) {
@@ -92,7 +101,7 @@ export default function ApiIntegrations({ pages = [] }) {
     };
 
     fetchPlatformDefaults();
-  }, []);
+  }, [userId]);
 
   const handleCopy = (text, fieldName) => {
     navigator.clipboard.writeText(text);
@@ -100,7 +109,7 @@ export default function ApiIntegrations({ pages = [] }) {
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const handleResetToDefaults = () => {
+  const handleResetToDefaults = async () => {
     localStorage.removeItem('saas_custom_override_active');
     localStorage.removeItem('saas_webhook_url');
     localStorage.removeItem('saas_autopost_webhook');
@@ -112,6 +121,20 @@ export default function ApiIntegrations({ pages = [] }) {
     localStorage.removeItem('saas_linkedin_client_secret');
     localStorage.removeItem('saas_gemini_api_key');
 
+    if (isSupabaseConfigured() && userId) {
+      await supabase
+        .from('platform_settings')
+        .upsert(
+          {
+            setting_key: `user_gemini_key_${userId}`,
+            setting_value: '',
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'setting_key' }
+        )
+        .catch(() => {});
+    }
+
     setWebhookUrl(platformDefaults.webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas");
     setAutoPostWebhookUrl(platformDefaults.autopost_webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post");
     setVerifyToken(platformDefaults.verify_token || "socialsaas_secret");
@@ -120,15 +143,16 @@ export default function ApiIntegrations({ pages = [] }) {
     setWhatsappWabaId("");
     setLinkedinClientId("");
     setLinkedinClientSecret("");
-    setGeminiApiKey(platformDefaults.gemini_api_key || "");
+    setGeminiApiKey("");
     setIsCustomOverride(false);
 
     setSavedSuccess('Reset to Official Platform Master Endpoints & Credentials!');
     setTimeout(() => setSavedSuccess(''), 4000);
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    const cleanGemini = geminiApiKey.trim();
     localStorage.setItem('saas_custom_override_active', 'true');
     localStorage.setItem('saas_webhook_url', webhookUrl.trim());
     localStorage.setItem('saas_autopost_webhook', autoPostWebhookUrl.trim());
@@ -138,11 +162,54 @@ export default function ApiIntegrations({ pages = [] }) {
     localStorage.setItem('saas_waba_id', whatsappWabaId.trim());
     localStorage.setItem('saas_linkedin_client_id', linkedinClientId.trim());
     localStorage.setItem('saas_linkedin_client_secret', linkedinClientSecret.trim());
-    localStorage.setItem('saas_gemini_api_key', geminiApiKey.trim());
+    if (cleanGemini) {
+      localStorage.setItem('saas_gemini_api_key', cleanGemini);
+    } else {
+      localStorage.removeItem('saas_gemini_api_key');
+    }
     setIsCustomOverride(true);
 
-    setSavedSuccess('Custom OAuth credentials and n8n Webhook URLs saved successfully!');
-    setTimeout(() => setSavedSuccess(''), 3000);
+    if (isSupabaseConfigured() && userId) {
+      await supabase
+        .from('platform_settings')
+        .upsert(
+          {
+            setting_key: `user_gemini_key_${userId}`,
+            setting_value: cleanGemini,
+            description: `Custom BYOK Gemini API Key for user ${userId}`,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'setting_key' }
+        )
+        .catch(() => {});
+    }
+
+    setSavedSuccess(
+      cleanGemini
+        ? 'Your custom Gemini API Key saved (Platform Master key bypassed)!'
+        : 'Credentials saved! Gemini API Key is empty, so Platform Master key will be used automatically.'
+    );
+    setTimeout(() => setSavedSuccess(''), 3500);
+  };
+
+  const handleDeleteGeminiKey = async () => {
+    setGeminiApiKey('');
+    localStorage.removeItem('saas_gemini_api_key');
+    if (isSupabaseConfigured() && userId) {
+      await supabase
+        .from('platform_settings')
+        .upsert(
+          {
+            setting_key: `user_gemini_key_${userId}`,
+            setting_value: '',
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'setting_key' }
+        )
+        .catch(() => {});
+    }
+    setSavedSuccess('Custom Gemini API Key deleted! System reverted to Admin Master Default Key.');
+    setTimeout(() => setSavedSuccess(''), 3500);
   };
 
   return (
@@ -276,27 +343,45 @@ export default function ApiIntegrations({ pages = [] }) {
 
         {/* Gemini API Key */}
         <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-white flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center space-x-2">
               <Bot className="w-4 h-4 text-emerald-400" />
-              <span>Custom Google Gemini AI API Key</span>
-            </h3>
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-indigo-400 hover:text-indigo-300 inline-flex items-center space-x-1"
-            >
-              <span>Get Free Key</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+              <h3 className="text-base font-bold text-white">Custom Google Gemini AI API Key</h3>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                geminiApiKey.trim()
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                  : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+              }`}>
+                {geminiApiKey.trim() ? 'Using Custom Key' : 'Using Platform Master Default'}
+              </span>
+            </div>
+            <div className="flex items-center space-x-3">
+              {geminiApiKey.trim() && (
+                <button
+                  type="button"
+                  onClick={handleDeleteGeminiKey}
+                  className="text-xs text-rose-400 hover:text-rose-300 font-bold"
+                >
+                  Delete Key &amp; Use Master Default
+                </button>
+              )}
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-indigo-400 hover:text-indigo-300 inline-flex items-center space-x-1"
+              >
+                <span>Get Free Key</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
           </div>
           <p className="text-xs text-slate-400">
-            Leave blank to use the official platform Gemini API allocation. Enter your own API key if you want dedicated high-speed token quota.
+            Optional: Enter your own Google AI Studio Gemini API Key to override the platform master key. If you remove/delete it, the platform master default key resumes automatically.
           </p>
           <input
             type="password"
-            placeholder="AIzaSy... (Leave empty to use Platform Gemini key)"
+            placeholder="AIzaSy... (Your own Google AI Studio Key)"
             value={geminiApiKey}
             onChange={(e) => setGeminiApiKey(e.target.value)}
             className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
