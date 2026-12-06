@@ -22,6 +22,13 @@ import SubscriptionCheckoutModal from './components/checkout/SubscriptionCheckou
 
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import { fetchSupabaseQuotaUsage } from './lib/knowledgeLibrary';
+import {
+  DEFAULT_LANDING_CONFIG,
+  DEFAULT_PAYMENT_GATEWAYS,
+  DEFAULT_PACKAGES,
+  fetchLivePackages,
+  fetchLiveSiteAndPaymentConfig
+} from './lib/landingContent';
 
 export default function App() {
   /* Check initial path on page load (/dashboard or /admin) */
@@ -47,6 +54,72 @@ export default function App() {
   /* Data states */
   const [pages, setPages] = useState([]);
   const [orders, setOrders] = useState([]);
+
+  /* Global Admin-Controlled Live Config (Landing CMS, Packages & Payment Gateways) */
+  const [landingConfig, setLandingConfig] = useState(DEFAULT_LANDING_CONFIG);
+  const [paymentGateways, setPaymentGateways] = useState(DEFAULT_PAYMENT_GATEWAYS);
+  const [livePackages, setLivePackages] = useState(DEFAULT_PACKAGES);
+
+  /* Load & subscribe to live public site config, packages & payment gateways across ALL browsers */
+  useEffect(() => {
+    const refreshPublicState = async () => {
+      const [pkgs, siteData] = await Promise.all([
+        fetchLivePackages(),
+        fetchLiveSiteAndPaymentConfig()
+      ]);
+      if (pkgs) setLivePackages(pkgs);
+      if (siteData?.landingConfig) setLandingConfig(siteData.landingConfig);
+      if (siteData?.paymentGateways) setPaymentGateways(siteData.paymentGateways);
+    };
+
+    refreshPublicState();
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        refreshPublicState();
+      }
+    };
+    window.addEventListener('focus', refreshPublicState);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
+    if (!isSupabaseConfigured()) {
+      return () => {
+        window.removeEventListener('focus', refreshPublicState);
+        document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      };
+    }
+
+    const publicChannel = supabase
+      .channel('realtime:public_site_sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscription_packages' }, () => {
+        fetchLivePackages().then((pkgs) => pkgs && setLivePackages(pkgs));
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_settings' }, () => {
+        fetchLiveSiteAndPaymentConfig().then((siteData) => {
+          if (siteData?.landingConfig) setLandingConfig(siteData.landingConfig);
+          if (siteData?.paymentGateways) setPaymentGateways(siteData.paymentGateways);
+        });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => {
+        fetchLiveSiteAndPaymentConfig().then((siteData) => {
+          if (siteData?.paymentGateways) setPaymentGateways(siteData.paymentGateways);
+        });
+      })
+      .subscribe();
+
+    return () => {
+      window.removeEventListener('focus', refreshPublicState);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      supabase.removeChannel(publicChannel);
+    };
+  }, []);
+
+  /* Dynamically update browser document title from Admin Landing CMS */
+  useEffect(() => {
+    if (landingConfig?.brand?.siteTitle) {
+      document.title = landingConfig.brand.siteTitle;
+    }
+  }, [landingConfig?.brand?.siteTitle]);
 
   /* URL Path Synchronizer helper */
   const navigateTo = (view) => {
@@ -476,16 +549,24 @@ export default function App() {
         <>
           <Navbar
             user={user}
+            brand={landingConfig.brand}
             onOpenAuth={(mode) => handleOpenAuth(mode, 'free')}
             onGoToDashboard={() => navigateTo('dashboard')}
           />
           <main className="flex-grow">
-            <Hero onGetStarted={() => user ? navigateTo('dashboard') : handleOpenAuth('signup', 'free')} />
-            <Features />
-            <HowItWorks />
+            <Hero
+              heroConfig={landingConfig.hero}
+              onGetStarted={() => user ? navigateTo('dashboard') : handleOpenAuth('signup', 'free')}
+            />
+            <Features featuresConfig={landingConfig.features} />
+            <HowItWorks howConfig={landingConfig.howItWorks} />
             <Pricing
               user={user}
               userProfile={userProfile}
+              livePackages={livePackages}
+              pricingConfig={landingConfig.pricing}
+              paymentSectionConfig={landingConfig.paymentSection}
+              paymentGateways={paymentGateways}
               onGoToDashboard={() => navigateTo('dashboard')}
               onSelectPlan={(selectedTier, isCurrentPlan) => {
                 if (isCurrentPlan) {
@@ -509,7 +590,7 @@ export default function App() {
               }}
             />
           </main>
-          <Footer />
+          <Footer footerConfig={landingConfig.footer} />
           <BackToTop />
         </>
       ) : (
@@ -587,6 +668,7 @@ export default function App() {
                     user={user}
                     userProfile={userProfile}
                     pages={pages}
+                    livePackages={livePackages}
                     onUpdateSubscription={handleUpdateSubscription}
                     onOpenCheckout={handleOpenCheckout}
                     onNavigateLandingPricing={() => navigateTo('landing')}
@@ -603,6 +685,7 @@ export default function App() {
         isOpen={isCheckoutOpen}
         plan={checkoutPlan}
         user={user}
+        paymentGateways={paymentGateways}
         onClose={() => {
           setIsCheckoutOpen(false);
           setCheckoutPlan(null);
@@ -615,6 +698,7 @@ export default function App() {
         isOpen={isAuthModalOpen}
         initialMode={authMode}
         initialPlan={selectedPlanForAuth}
+        livePackages={livePackages}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
       />
