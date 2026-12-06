@@ -11,7 +11,8 @@ import {
   MailCheck,
   CreditCard,
   FileCheck2,
-  Bot
+  Bot,
+  Globe
 } from 'lucide-react';
 
 export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, pendingPaymentsCount = 0 }) {
@@ -23,6 +24,7 @@ export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, 
     { id: 'orders', name: 'Global Orders & Leads', icon: ShoppingBag },
     { id: 'payment_ledger', name: 'Payment Verification', icon: FileCheck2, countBadge: pendingPaymentsCount },
     { id: 'payment_gateway', name: 'Payment Gateway & MFS', icon: CreditCard },
+    { id: 'landing_cms', name: 'Landing Page CMS', icon: Globe },
     { id: 'settings', name: 'Master APIs & Gateway', icon: KeyRound },
     { id: 'staff', name: 'Staff Access Control', icon: UserCog },
     { id: 'smtp', name: 'Admin Profile & SMTP', icon: MailCheck },
