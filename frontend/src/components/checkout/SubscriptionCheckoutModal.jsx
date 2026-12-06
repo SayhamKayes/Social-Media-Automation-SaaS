@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   Check, 
@@ -16,7 +16,8 @@ import {
   Building,
   User,
   Mail,
-  Phone
+  Phone,
+  ChevronDown
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { DEFAULT_PAYMENT_GATEWAYS, mergePaymentGateways } from '../../lib/landingContent';
@@ -44,6 +45,18 @@ export default function SubscriptionCheckoutModal({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
+  const [paymentDropdownOpen, setPaymentDropdownOpen] = useState(false);
+  const paymentDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (ev) => {
+      if (paymentDropdownRef.current && !paymentDropdownRef.current.contains(ev.target)) {
+        setPaymentDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   /* Step: 'form' | 'success' */
   const [checkoutStep, setCheckoutStep] = useState('form');
@@ -92,6 +105,8 @@ export default function SubscriptionCheckoutModal({
     };
 
     fetchAdminSettings();
+    window.addEventListener('focus', fetchAdminSettings);
+    return () => window.removeEventListener('focus', fetchAdminSettings);
   }, [isOpen]);
 
   const activeMethodsList = [
@@ -118,7 +133,13 @@ export default function SubscriptionCheckoutModal({
   };
   const targetMaxPages = Number(plan.pages_allowed) || Number(plan.pages) || planQuotas[plan.id] || 1;
 
-  const currentMethodConfig = gatewaySettings[selectedMethod] || gatewaySettings[activeMethodsList[0]?.id] || gatewaySettings.bkash;
+  const currentMethodObj = activeMethodsList.find(m => m.id === selectedMethod) || activeMethodsList[0] || {
+    id: 'bkash',
+    label: 'bKash',
+    logo: bkashLogo,
+    activeClass: 'bg-pink-600/15 border-pink-500 shadow-md shadow-pink-500/10'
+  };
+  const currentMethodConfig = gatewaySettings[currentMethodObj.id] || gatewaySettings[activeMethodsList[0]?.id] || gatewaySettings.bkash;
 
   const handleCopyNumber = (num) => {
     navigator.clipboard.writeText(num);
@@ -350,33 +371,100 @@ export default function SubscriptionCheckoutModal({
                 </div>
               </div>
 
-              {/* Payment Method Selector */}
+              {/* Payment Method Dropdown Selector (With Official Icons & Live Admin Gateway Sync) */}
               <div className="space-y-3 pt-2 border-t border-slate-800">
                 <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-indigo-400" />
                   <span>Choose Payment Method</span>
                 </h5>
 
-                <div className={`grid grid-cols-2 sm:grid-cols-${Math.max(1, Math.min(4, activeMethodsList.length))} gap-2.5`}>
-                  {activeMethodsList.map((m) => (
+                {activeMethodsList.length === 0 ? (
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">
+                    All payment methods are currently paused by Admin. Please contact support to activate your subscription.
+                  </div>
+                ) : (
+                  <div ref={paymentDropdownRef} className="relative">
                     <button
-                      key={m.id}
                       type="button"
-                      onClick={() => setSelectedMethod(m.id)}
-                      className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
-                        selectedMethod === m.id
-                          ? m.activeClass
-                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      onClick={() => setPaymentDropdownOpen(prev => !prev)}
+                      className={`w-full px-4 py-3 rounded-2xl border bg-slate-950 text-left flex items-center justify-between gap-3 transition ${
+                        paymentDropdownOpen ? 'border-indigo-500 ring-1 ring-indigo-500/40' : 'border-slate-700/80 hover:border-indigo-500/60'
                       }`}
                     >
-                      <img src={m.logo} alt={m.label} className="h-6 w-auto object-contain" />
-                      <span className="text-[11px] font-bold text-white">{m.label}</span>
+                      <div className="flex items-center space-x-3 min-w-0">
+                        <div className="w-10 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center p-1 shrink-0">
+                          <img src={currentMethodObj.logo} alt={currentMethodObj.label} className="max-h-5 w-auto object-contain" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center space-x-2">
+                            <span className="text-xs sm:text-sm font-bold text-white">{currentMethodObj.label}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-bold uppercase border border-indigo-500/25">
+                              {currentMethodObj.id === 'sslcommerz'
+                                ? 'Instant Auto-Activate'
+                                : (currentMethodConfig?.account_type || 'Merchant')}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {currentMethodObj.id === 'sslcommerz'
+                              ? 'Cards, Mobile Banking & Net Banking'
+                              : `Send fee to ${currentMethodConfig?.number || '01892-019281'}`}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${paymentDropdownOpen ? 'rotate-180' : ''}`} />
                     </button>
-                  ))}
-                </div>
+
+                    {paymentDropdownOpen && (
+                      <div className="absolute z-40 mt-2 w-full rounded-2xl bg-slate-950 border border-slate-700 shadow-2xl overflow-hidden divide-y divide-slate-800/80">
+                        {activeMethodsList.map((m) => {
+                          const mCfg = gatewaySettings[m.id] || {};
+                          const isSelected = selectedMethod === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedMethod(m.id);
+                                setPaymentDropdownOpen(false);
+                                setErrorMsg('');
+                              }}
+                              className={`w-full px-4 py-3 text-left flex items-center justify-between gap-3 transition ${
+                                isSelected ? 'bg-indigo-600/20 text-white' : 'text-slate-200 hover:bg-slate-900'
+                              }`}
+                            >
+                              <div className="flex items-center space-x-3 min-w-0">
+                                <div className="w-10 h-7 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center p-1 shrink-0">
+                                  <img src={m.logo} alt={m.label} className="max-h-5 w-auto object-contain" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center space-x-2">
+                                    <span className="text-xs font-bold text-white">{m.label}</span>
+                                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold uppercase">
+                                      {m.id === 'sslcommerz' ? 'Instant' : (mCfg.account_type || 'Merchant')}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                    {m.id === 'sslcommerz'
+                                      ? 'Cards, Visa/Mastercard & Net Banking'
+                                      : `Account: ${mCfg.number || 'Configured by Admin'}`}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className={`w-4 h-4 rounded-full flex items-center justify-center border shrink-0 ${
+                                isSelected ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-700 bg-slate-900'
+                              }`}>
+                                {isSelected && <Check className="w-2.5 h-2.5" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Method Instructions Box */}
-                {selectedMethod !== 'sslcommerz' ? (
+                {activeMethodsList.length > 0 && (selectedMethod !== 'sslcommerz' ? (
                   <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -438,7 +526,7 @@ export default function SubscriptionCheckoutModal({
                       You will be authenticated via SSLCOMMERZ 256-bit secure gateway to complete payment using Visa, MasterCard, Amex, or Online Internet Banking.
                     </p>
                   </div>
-                )}
+                ))}
               </div>
 
               {/* Submit & Guarantee */}
