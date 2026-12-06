@@ -20,7 +20,9 @@ import {
   X,
   RefreshCw,
   LogOut,
-  ExternalLink
+  ExternalLink,
+  ChevronDown,
+  Check
 } from 'lucide-react';
 import { getPagePlatform } from './SocialMediaManager';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
@@ -90,6 +92,19 @@ export default function AutoPostScheduler({ pages = [], userProfile = null }) {
   const [scheduledAt, setScheduledAt] = useState(() => {
     return new Date(Date.now() + 3600 * 1000 * 2).toISOString().slice(0, 16);
   });
+
+  const [platformDropdownOpen, setPlatformDropdownOpen] = useState(false);
+  const platformDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (ev) => {
+      if (platformDropdownRef.current && !platformDropdownRef.current.contains(ev.target)) {
+        setPlatformDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const [submitting, setSubmitting] = useState(false);
   const [triggeringId, setTriggeringId] = useState(null);
@@ -697,36 +712,78 @@ export default function AutoPostScheduler({ pages = [], userProfile = null }) {
                 </div>
               </div>
 
-              {/* Target Platforms Selection */}
-              <div>
+              {/* Target Platforms Dropdown (Icon + Name) */}
+              <div ref={platformDropdownRef} className="relative">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
                   Target Social Platforms
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-400' },
-                    { id: 'instagram', label: 'Instagram', icon: Instagram, color: 'text-pink-400' },
-                    { id: 'linkedin', label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400' }
-                  ].map((plat) => {
-                    const Icon = plat.icon;
-                    const active = selectedPlatforms.includes(plat.id);
-                    return (
-                      <button
-                        key={plat.id}
-                        type="button"
-                        onClick={() => togglePlatform(plat.id)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center space-y-1 transition ${
-                          active
-                            ? 'bg-indigo-600/20 border-indigo-500 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300'
-                        }`}
-                      >
-                        <Icon className={`w-4 h-4 ${active ? plat.color : 'text-slate-500'}`} />
-                        <span>{plat.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setPlatformDropdownOpen(prev => !prev)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-indigo-500/60 text-white text-xs font-semibold flex items-center justify-between gap-2 transition"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {selectedPlatforms.length === 0 ? (
+                      <span className="text-slate-500">Select target social platforms...</span>
+                    ) : (
+                      [
+                        { id: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-400', bg: 'bg-blue-500/15 border-blue-500/30' },
+                        { id: 'instagram', label: 'Instagram', icon: Instagram, color: 'text-pink-400', bg: 'bg-pink-500/15 border-pink-500/30' },
+                        { id: 'linkedin', label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400', bg: 'bg-sky-500/15 border-sky-500/30' }
+                      ]
+                        .filter(p => selectedPlatforms.includes(p.id))
+                        .map((plat) => {
+                          const Icon = plat.icon;
+                          return (
+                            <span
+                              key={plat.id}
+                              className={`inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-lg border text-[11px] font-bold ${plat.bg}`}
+                            >
+                              <Icon className={`w-3.5 h-3.5 ${plat.color}`} />
+                              <span>{plat.label}</span>
+                            </span>
+                          );
+                        })
+                    )}
+                  </div>
+                  <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${platformDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {platformDropdownOpen && (
+                  <div className="absolute z-30 mt-1.5 w-full rounded-xl bg-slate-950 border border-slate-700 shadow-2xl overflow-hidden divide-y divide-slate-800/80">
+                    {[
+                      { id: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-400', count: fbConnected.length },
+                      { id: 'instagram', label: 'Instagram', icon: Instagram, color: 'text-pink-400', count: igConnected.length },
+                      { id: 'linkedin', label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400', count: liConnected.length }
+                    ].map((plat) => {
+                      const Icon = plat.icon;
+                      const active = selectedPlatforms.includes(plat.id);
+                      return (
+                        <button
+                          key={plat.id}
+                          type="button"
+                          onClick={() => togglePlatform(plat.id)}
+                          className={`w-full px-3.5 py-2.5 text-xs flex items-center justify-between transition ${
+                            active ? 'bg-indigo-600/15 text-white' : 'text-slate-300 hover:bg-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center space-x-2.5">
+                            <Icon className={`w-4 h-4 ${plat.color}`} />
+                            <span className="font-bold">{plat.label}</span>
+                            <span className="text-[10px] text-slate-500">
+                              ({plat.count > 0 ? `${plat.count} connected` : 'not connected'})
+                            </span>
+                          </div>
+                          <div className={`w-4 h-4 rounded flex items-center justify-center border ${
+                            active ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {active && <Check className="w-3 h-3" />}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Publish Mode */}
