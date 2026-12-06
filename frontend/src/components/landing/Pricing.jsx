@@ -150,11 +150,19 @@ export default function Pricing({
                     </p>
 
                     {/* Price Box */}
-                    <div className="mt-4 pt-4 border-t border-slate-800">
-                      <div className="flex items-baseline space-x-1.5">
+                    <div className="mt-4 pt-4 border-t border-slate-800 space-y-2">
+                      <div className="flex items-baseline flex-wrap gap-x-1.5">
                         <span className="text-3xl font-black text-white">{tier.price_bdt}</span>
                         <span className="text-xs text-slate-400 font-semibold">{tier.period || '/ mo'}</span>
+                        {tier.price_usd && (
+                          <span className="text-xs text-indigo-300/80 font-mono">
+                            ({tier.price_usd})
+                          </span>
+                        )}
                       </div>
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                        {displayPages} Connected
+                      </span>
                     </div>
 
                     {/* Feature Bullets */}
