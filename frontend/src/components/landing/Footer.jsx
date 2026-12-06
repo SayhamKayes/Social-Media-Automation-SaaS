@@ -1,30 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { Bot, ExternalLink, ShieldCheck } from 'lucide-react';
-import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import React from 'react';
+import { Bot } from 'lucide-react';
+import { DEFAULT_LANDING_CONFIG } from '../../lib/landingContent';
 
-export default function Footer() {
-  const isLocalHost =
-    typeof window !== 'undefined' &&
-    (window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1'));
-
-  const [adminPortalUrl, setAdminPortalUrl] = useState(
-    import.meta.env.VITE_ADMIN_PORTAL_URL ||
-    (isLocalHost ? 'http://localhost:3001' : 'https://adminskzbot.vercel.app')
-  );
-
-  useEffect(() => {
-    if (!isSupabaseConfigured()) return;
-    supabase
-      .from('platform_settings')
-      .select('setting_value')
-      .eq('setting_key', 'live_admin_host_url')
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.setting_value && data.setting_value.trim()) {
-          setAdminPortalUrl(data.setting_value.trim().replace(/\/+$/, ''));
-        }
-      });
-  }, []);
+export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer }) {
+  const f = { ...DEFAULT_LANDING_CONFIG.footer, ...(footerConfig || {}) };
 
   return (
     <footer className="py-12 bg-slate-900/40 border-t border-slate-900 text-slate-500 text-sm">
@@ -34,12 +13,15 @@ export default function Footer() {
             <Bot className="w-5 h-5 text-white" />
           </div>
           <span className="text-base font-bold text-white tracking-tight">
-            AutoReply <span className="text-indigo-400">AI</span>
+            {f.brandFirstWord} <span className="text-indigo-400">{f.brandAccentWord}</span>
           </span>
         </div>
 
         <p className="text-xs sm:text-sm text-slate-400">
-          &copy; {new Date().getFullYear()} AutoReply AI. Developed by <a href="https://theskzlab.com/" target='_blank' rel='noopener noreferrer' className="hover:text-slate-300 transition">SKzLAB</a>.
+          &copy; {new Date().getFullYear()} {f.copyrightText}{' '}
+          <a href={f.developerUrl} target="_blank" rel="noopener noreferrer" className="hover:text-slate-300 transition">
+            {f.developerName}
+          </a>.
         </p>
 
         <div className="flex flex-wrap items-center justify-center gap-5 text-xs sm:text-sm">
