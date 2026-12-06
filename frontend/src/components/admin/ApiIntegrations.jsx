@@ -24,6 +24,7 @@ export default function ApiIntegrations({ pages = [] }) {
   /* Platform Master Defaults (fetched from Supabase) */
   const [platformDefaults, setPlatformDefaults] = useState({
     webhook_url: "https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas",
+    autopost_webhook_url: "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post",
     verify_token: "socialsaas_secret",
     meta_app_id: "",
     meta_app_secret: "",
@@ -70,6 +71,7 @@ export default function ApiIntegrations({ pages = [] }) {
 
           if (!hasCustom) {
             if (map.webhook_url) setWebhookUrl(map.webhook_url);
+            if (map.autopost_webhook_url) setAutoPostWebhookUrl(map.autopost_webhook_url);
             if (map.verify_token) setVerifyToken(map.verify_token);
             if (map.meta_app_id) setMetaAppId(map.meta_app_id);
             if (map.meta_app_secret) setMetaAppSecret(map.meta_app_secret);
@@ -77,6 +79,7 @@ export default function ApiIntegrations({ pages = [] }) {
           } else {
             /* Load saved user overrides */
             setWebhookUrl(localStorage.getItem('saas_webhook_url') || map.webhook_url || '');
+            setAutoPostWebhookUrl(localStorage.getItem('saas_autopost_webhook') || map.autopost_webhook_url || '');
             setVerifyToken(localStorage.getItem('saas_verify_token') || map.verify_token || 'socialsaas_secret');
             setMetaAppId(localStorage.getItem('saas_meta_app_id') || '');
             setMetaAppSecret(localStorage.getItem('saas_meta_app_secret') || '');
@@ -110,7 +113,7 @@ export default function ApiIntegrations({ pages = [] }) {
     localStorage.removeItem('saas_gemini_api_key');
 
     setWebhookUrl(platformDefaults.webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas");
-    setAutoPostWebhookUrl("https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post");
+    setAutoPostWebhookUrl(platformDefaults.autopost_webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post");
     setVerifyToken(platformDefaults.verify_token || "socialsaas_secret");
     setMetaAppId(platformDefaults.meta_app_id || "");
     setMetaAppSecret(platformDefaults.meta_app_secret || "");
