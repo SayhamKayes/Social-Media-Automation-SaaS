@@ -19,6 +19,7 @@ import {
   Phone
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import { DEFAULT_PAYMENT_GATEWAYS, mergePaymentGateways } from '../../lib/landingContent';
 
 import bkashLogo from '../../assets/bkash.png';
 import nagadLogo from '../../assets/nagad.png';
@@ -29,6 +30,7 @@ export default function SubscriptionCheckoutModal({
   isOpen,
   plan,
   user,
+  paymentGateways = null,
   onClose,
   onPaymentSuccess
 }) {
@@ -48,30 +50,15 @@ export default function SubscriptionCheckoutModal({
   const [successReceipt, setSuccessReceipt] = useState(null);
 
   /* Dynamic Admin Payment Configurations */
-  const [gatewaySettings, setGatewaySettings] = useState({
-    bkash: {
-      number: '01892-019281',
-      account_type: 'MERCHANT',
-      counter: '1',
-      instructions: "Select 'Payment' in your bKash app, pay to 01892-019281, and enter your TrxID below."
-    },
-    nagad: {
-      number: '01918-293810',
-      account_type: 'MERCHANT',
-      counter: '1',
-      instructions: "Select 'Payment' in your Nagad app, pay to 01918-293810, and enter your TrxID below."
-    },
-    rocket: {
-      number: '01712-3456789',
-      account_type: 'MERCHANT',
-      counter: '1',
-      instructions: "Select 'Merchant Pay' in your Rocket app, enter 01712-3456789, and provide TrxID."
-    },
-    sslcommerz: {
-      is_active: true,
-      instructions: 'Complete instant payment with Visa, Mastercard, Amex, Net Banking, or MFS via SSLCOMMERZ.'
+  const [gatewaySettings, setGatewaySettings] = useState(
+    () => paymentGateways || DEFAULT_PAYMENT_GATEWAYS
+  );
+
+  useEffect(() => {
+    if (paymentGateways) {
+      setGatewaySettings(paymentGateways);
     }
-  });
+  }, [paymentGateways]);
 
   useEffect(() => {
     if (user) {
@@ -80,28 +67,25 @@ export default function SubscriptionCheckoutModal({
     }
   }, [user]);
 
-  /* Fetch live admin payment credentials from Supabase */
+  /* Fetch live admin payment credentials from Supabase platform_settings & payment_settings */
   useEffect(() => {
     const fetchAdminSettings = async () => {
       if (!isSupabaseConfigured()) return;
       try {
-        const { data, error } = await supabase
-          .from('payment_settings')
-          .select('*')
-          .eq('is_active', true);
+        const [platformRes, rowsRes] = await Promise.all([
+          supabase
+            .from('platform_settings')
+            .select('setting_value')
+            .eq('setting_key', 'payment_gateways_config')
+            .maybeSingle(),
+          supabase.from('payment_settings').select('*')
+        ]);
 
-        if (!error && data && data.length > 0) {
-          const mapped = {};
-          data.forEach(item => {
-            mapped[item.method_id] = {
-              number: item.number || '',
-              account_type: item.account_type || 'MERCHANT',
-              counter: item.counter || '1',
-              instructions: item.instructions || ''
-            };
-          });
-          setGatewaySettings(prev => ({ ...prev, ...mapped }));
-        }
+        const merged = mergePaymentGateways(
+          platformRes.data?.setting_value,
+          rowsRes.data || []
+        );
+        setGatewaySettings(merged);
       } catch (err) {
         console.warn('Using default checkout payment gateway info:', err);
       }
@@ -110,18 +94,31 @@ export default function SubscriptionCheckoutModal({
     fetchAdminSettings();
   }, [isOpen]);
 
+  const activeMethodsList = [
+    { id: 'bkash', label: 'bKash', logo: bkashLogo, activeClass: 'bg-pink-600/15 border-pink-500 shadow-md shadow-pink-500/10' },
+    { id: 'nagad', label: 'Nagad', logo: nagadLogo, activeClass: 'bg-orange-600/15 border-orange-500 shadow-md shadow-orange-500/10' },
+    { id: 'rocket', label: 'Rocket', logo: rocketLogo, activeClass: 'bg-purple-600/15 border-purple-500 shadow-md shadow-purple-500/10' },
+    { id: 'sslcommerz', label: 'Cards & Net', logo: sslcommerzLogo, activeClass: 'bg-blue-600/15 border-blue-500 shadow-md shadow-blue-500/10' }
+  ].filter(m => gatewaySettings[m.id]?.is_active !== false);
+
+  useEffect(() => {
+    if (activeMethodsList.length > 0 && !activeMethodsList.some(m => m.id === selectedMethod)) {
+      setSelectedMethod(activeMethodsList[0].id);
+    }
+  }, [gatewaySettings]);
+
   if (!isOpen || !plan) return null;
 
-  /* Quota lookup for plan */
+  /* Quota lookup for plan (prioritize Admin DB pages_allowed) */
   const planQuotas = {
     free: 1,
     starter: 3,
     business: 10,
     agency: 9999
   };
-  const targetMaxPages = planQuotas[plan.id] || plan.pages || 1;
+  const targetMaxPages = Number(plan.pages_allowed) || Number(plan.pages) || planQuotas[plan.id] || 1;
 
-  const currentMethodConfig = gatewaySettings[selectedMethod] || gatewaySettings.bkash;
+  const currentMethodConfig = gatewaySettings[selectedMethod] || gatewaySettings[activeMethodsList[0]?.id] || gatewaySettings.bkash;
 
   const handleCopyNumber = (num) => {
     navigator.clipboard.writeText(num);
@@ -360,62 +357,22 @@ export default function SubscriptionCheckoutModal({
                   <span>Choose Payment Method</span>
                 </h5>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {/* bKash */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMethod('bkash')}
-                    className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
-                      selectedMethod === 'bkash'
-                        ? 'bg-pink-600/15 border-pink-500 shadow-md shadow-pink-500/10'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <img src={bkashLogo} alt="bKash" className="h-6 w-auto object-contain" />
-                    <span className="text-[11px] font-bold text-white">bKash</span>
-                  </button>
-
-                  {/* Nagad */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMethod('nagad')}
-                    className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
-                      selectedMethod === 'nagad'
-                        ? 'bg-orange-600/15 border-orange-500 shadow-md shadow-orange-500/10'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <img src={nagadLogo} alt="Nagad" className="h-6 w-auto object-contain" />
-                    <span className="text-[11px] font-bold text-white">Nagad</span>
-                  </button>
-
-                  {/* Rocket */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMethod('rocket')}
-                    className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
-                      selectedMethod === 'rocket'
-                        ? 'bg-purple-600/15 border-purple-500 shadow-md shadow-purple-500/10'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <img src={rocketLogo} alt="Rocket" className="h-6 w-auto object-contain" />
-                    <span className="text-[11px] font-bold text-white">Rocket</span>
-                  </button>
-
-                  {/* SSLCommerz */}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedMethod('sslcommerz')}
-                    className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
-                      selectedMethod === 'sslcommerz'
-                        ? 'bg-blue-600/15 border-blue-500 shadow-md shadow-blue-500/10'
-                        : 'bg-slate-950 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <img src={sslcommerzLogo} alt="SSLCOMMERZ" className="h-6 w-auto object-contain" />
-                    <span className="text-[11px] font-bold text-white">Cards &amp; Net</span>
-                  </button>
+                <div className={`grid grid-cols-2 sm:grid-cols-${Math.max(1, Math.min(4, activeMethodsList.length))} gap-2.5`}>
+                  {activeMethodsList.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setSelectedMethod(m.id)}
+                      className={`p-3 rounded-2xl border transition flex flex-col items-center text-center space-y-1.5 ${
+                        selectedMethod === m.id
+                          ? m.activeClass
+                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <img src={m.logo} alt={m.label} className="h-6 w-auto object-contain" />
+                      <span className="text-[11px] font-bold text-white">{m.label}</span>
+                    </button>
+                  ))}
                 </div>
 
                 {/* Method Instructions Box */}
