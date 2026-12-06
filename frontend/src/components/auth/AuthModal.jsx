@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { X, Lock, Mail, User, AlertCircle, CheckCircle2, Sparkles, KeyRound, Crown, ArrowLeft } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import { DEFAULT_PACKAGES } from '../../lib/landingContent';
 
 export default function AuthModal({ 
   isOpen, 
   onClose, 
   initialMode = 'login', 
   initialPlan = 'free',
+  livePackages = null,
   onAuthSuccess 
 }) {
   const [mode, setMode] = useState(initialMode); /* 'login' | 'signup' | 'forgot' */
@@ -28,12 +30,13 @@ export default function AuthModal({
 
   if (!isOpen) return null;
 
-  const planOptions = [
-    { id: 'free', name: 'Free Trial', pages: 1, price: '৳0' },
-    { id: 'starter', name: 'Starter Growth', pages: 3, price: '৳1,499' },
-    { id: 'business', name: 'Business Pro', pages: 10, price: '৳3,999' },
-    { id: 'agency', name: 'Agency Enterprise', pages: 9999, price: '৳9,999' },
-  ];
+  const activePackagesList = Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : DEFAULT_PACKAGES;
+  const planOptions = activePackagesList.map((pkg) => ({
+    id: pkg.id,
+    name: pkg.name,
+    pages: Number(pkg.pages_allowed) || 1,
+    price: pkg.price_bdt || '৳0'
+  }));
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
@@ -114,8 +117,8 @@ export default function AuthModal({
         if (error) throw error;
 
         /* Auto sync into public.user_profiles and global orders/leads */
-        const maxPages = selectedPlan === 'starter' ? 3 : selectedPlan === 'business' ? 10 : selectedPlan === 'agency' ? 9999 : 1;
         const planMeta = planOptions.find(p => p.id === selectedPlan) || planOptions[0];
+        const maxPages = Number(planMeta.pages) || 1;
         const planPriceNum = Number(String(planMeta.price).replace(/[^0-9]/g, '')) || 0;
 
         if (data.user) {
