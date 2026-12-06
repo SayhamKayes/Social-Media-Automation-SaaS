@@ -239,14 +239,22 @@ export default function App() {
         setPages(dbPages);
       }
 
-      /* 4. Fetch global orders */
+      /* 4. Fetch global orders (exclude legacy Chat Simulator test rows so only real orders show) */
       const { data: dbOrders, error: ordersErr } = await supabase
         .from('orders')
         .select('*')
         .order('created_at', { ascending: false });
 
       if (!ordersErr && dbOrders) {
-        setOrders(dbOrders);
+        const realOrders = dbOrders.filter(o => {
+          const oid = String(o.order_id || '').toUpperCase();
+          const addons = String(o.selected_addons || '').trim();
+          const chan = String(o.channel || '').trim();
+          if (chan === 'Chat Simulator' || addons === 'Chat Simulator') return false;
+          if (oid.startsWith('ORD-') && !o.sender_id && !addons && !o.email) return false;
+          return true;
+        });
+        setOrders(realOrders);
       }
 
       /* 5. Fetch payment transactions */
@@ -340,7 +348,13 @@ export default function App() {
       })
       .subscribe();
 
+    const onFocusSync = () => {
+      fetchData();
+    };
+    window.addEventListener('focus', onFocusSync);
+
     return () => {
+      window.removeEventListener('focus', onFocusSync);
       supabase.removeChannel(channel);
     };
   }, []);
@@ -804,6 +818,21 @@ export default function App() {
     }
   };
 
+  /* Action: Update full business_pages row from Admin AI & Flow A-to-Z Modal */
+  const handleUpdatePageFullConfig = async (pageId, updates = {}) => {
+    const nowIso = new Date().toISOString();
+    const payload = { ...updates, updated_at: nowIso };
+    setPages(prev => prev.map(p => (p.page_id === pageId ? { ...p, ...payload } : p)));
+    if (isSupabaseConfigured()) {
+      const { error } = await supabase
+        .from('business_pages')
+        .update(payload)
+        .eq('page_id', pageId);
+      if (error) throw error;
+      showToast('Business page configuration updated & synced to database!');
+    }
+  };
+
   /* Action: Save Platform Master Settings (APIs and SMTP) */
   const handleSaveSettings = async (newSettings) => {
     setSettings(prev => ({ ...prev, ...newSettings }));
@@ -910,6 +939,7 @@ export default function App() {
             {activeTab === 'users' && (
               <UsersManager
                 users={users}
+                pages={pages}
                 settings={settings}
                 onSaveSettings={handleSaveSettings}
                 onUpdateUserPlan={handleUpdateUserPlan}
@@ -966,6 +996,7 @@ export default function App() {
                 settings={settings}
                 onSaveSettings={handleSaveSettings}
                 onSyncPagesPrompt={handleSyncPagesPrompt}
+                onUpdatePageConfig={handleUpdatePageFullConfig}
               />
             )}
 
