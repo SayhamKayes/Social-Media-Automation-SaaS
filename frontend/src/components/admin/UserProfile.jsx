@@ -26,11 +26,13 @@ import {
   fetchSupabaseQuotaUsage, 
   getEffectiveUserQuota 
 } from '../../lib/knowledgeLibrary';
+import { DEFAULT_PACKAGES } from '../../lib/landingContent';
 
 export default function UserProfile({ 
   user, 
   userProfile, 
   pages = [],
+  livePackages = null,
   onUpdateSubscription,
   onOpenCheckout,
   onNavigateLandingPricing
@@ -106,14 +108,29 @@ export default function UserProfile({
   const daysUsed = Math.min(30, Math.max(0, 30 - daysRemaining));
   const subscriptionProgressPercent = Math.min(100, Math.round((daysUsed / 30) * 100));
 
-  const planDisplayNames = {
-    free: { name: 'Free Trial', price: '৳0 / 1 Month', badge: '1 Month Trial', color: 'text-slate-300 bg-slate-800 border-slate-700' },
-    starter: { name: 'Starter Growth', price: '৳1,499 / mo', badge: 'Popular', color: 'text-blue-300 bg-blue-500/20 border-blue-500/40' },
-    business: { name: 'Business Pro', price: '৳3,999 / mo', badge: 'High Value', color: 'text-purple-300 bg-purple-500/20 border-purple-500/40' },
-    agency: { name: 'Agency Enterprise', price: '৳9,999 / mo', badge: 'Master Tier', color: 'text-amber-300 bg-amber-500/20 border-amber-500/40' }
+  const activePackagesList = Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : DEFAULT_PACKAGES;
+  const badgeColorMap = {
+    free: 'text-slate-300 bg-slate-800 border-slate-700',
+    starter: 'text-blue-300 bg-blue-500/20 border-blue-500/40',
+    business: 'text-purple-300 bg-purple-500/20 border-purple-500/40',
+    agency: 'text-amber-300 bg-amber-500/20 border-amber-500/40'
   };
+  const planDisplayNames = activePackagesList.reduce((acc, pkg) => {
+    acc[pkg.id] = {
+      name: pkg.name,
+      price: `${pkg.price_bdt} ${pkg.period || ''}`.trim(),
+      badge: pkg.badge || 'Standard',
+      color: badgeColorMap[pkg.id] || badgeColorMap.free
+    };
+    return acc;
+  }, {});
 
-  const currentPlanInfo = planDisplayNames[planTier] || planDisplayNames.free;
+  const currentPlanInfo = planDisplayNames[planTier] || planDisplayNames.free || {
+    name: 'Free Trial',
+    price: '৳0 / 1 Month',
+    badge: '1 Month Trial',
+    color: badgeColorMap.free
+  };
 
   const handleCopyTenantId = () => {
     navigator.clipboard.writeText(tenantId);
@@ -174,56 +191,26 @@ export default function UserProfile({
 
   const tierRanks = { free: 1, starter: 2, business: 3, agency: 4 };
 
-  const upgradeOptions = [
-    { 
-      id: 'free', 
-      name: 'Free Trial', 
-      pages: 1, 
-      priceBDT: '৳0', 
-      priceUSD: '$0', 
-      period: '1 Month Service',
-      messageCredit: '5K Msg/Mo',
-      aiTokens: '50K AI Tokens',
-      autoPost: '5 Auto-Posts',
-      description: 'Introductory 1-month service for small businesses testing AI sales automation.'
-    },
-    { 
-      id: 'starter', 
-      name: 'Starter Growth', 
-      pages: 3, 
-      priceBDT: '৳1,499 / mo', 
-      priceUSD: '$15', 
-      period: '/ mo',
-      messageCredit: '50K Msg/Mo',
-      aiTokens: '500K AI Tokens',
-      autoPost: '20 Auto-Posts',
-      description: 'Ideal for independent shops and boutique ecommerce brands.'
-    },
-    { 
-      id: 'business', 
-      name: 'Business Pro', 
-      pages: 10, 
-      priceBDT: '৳3,999 / mo', 
-      priceUSD: '$39', 
-      period: '/ mo',
-      messageCredit: '250K Msg/Mo',
-      aiTokens: '2.5M AI Tokens',
-      autoPost: '60 Auto-Posts',
-      description: 'High-volume businesses needing multi-channel auto-sales bots.'
-    },
-    { 
-      id: 'agency', 
-      name: 'Agency Enterprise', 
-      pages: 9999, 
-      priceBDT: '৳9,999 / mo', 
-      priceUSD: '$99', 
-      period: '/ mo',
-      messageCredit: '10M Msg/Mo',
-      aiTokens: '10M AI Tokens',
-      autoPost: 'Unlimited Posts',
-      description: 'For digital agencies managing unlimited client brand pages.'
-    },
-  ];
+  const upgradeOptions = activePackagesList.map((pkg) => {
+    const feats = Array.isArray(pkg.features) ? pkg.features : [];
+    const msgFeat = feats.find(f => /message credit/i.test(f)) || '';
+    const tokFeat = feats.find(f => /token/i.test(f)) || '';
+    const postFeat = feats.find(f => /auto-post/i.test(f)) || '';
+    return {
+      id: pkg.id,
+      name: pkg.name,
+      pages: Number(pkg.pages_allowed) || 1,
+      pages_allowed: Number(pkg.pages_allowed) || 1,
+      price_bdt: pkg.price_bdt || '৳0',
+      priceBDT: `${pkg.price_bdt || '৳0'} ${pkg.period && pkg.id !== 'free' ? pkg.period : ''}`.trim(),
+      priceUSD: pkg.price_usd || '$0',
+      period: pkg.period || '/ mo',
+      messageCredit: msgFeat.replace(/^.*:\s*/, '') || 'Included',
+      aiTokens: tokFeat.replace(/^.*:\s*/, '') || 'Included',
+      autoPost: postFeat.replace(/^.*:\s*/, '') || 'Included',
+      description: pkg.description || ''
+    };
+  });
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
