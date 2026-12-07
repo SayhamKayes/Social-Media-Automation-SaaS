@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Users, 
   Search, 
@@ -21,20 +22,57 @@ import {
   Calendar,
   Clock,
   Sparkles,
-  Zap
+  Zap,
+  ChevronDown,
+  Sliders
 } from 'lucide-react';
 import ConfirmDeleteModal from '../ConfirmDeleteModal';
 
 const PLAN_DEFAULT_QUOTAS = {
-  free: { tokenLimit: 50000, messageLimit: 5000, postLimit: 5 },
-  starter: { tokenLimit: 500000, messageLimit: 50000, postLimit: 20 },
-  business: { tokenLimit: 2500000, messageLimit: 250000, postLimit: 60 },
-  agency: { tokenLimit: 10000000, messageLimit: 10000000, postLimit: 99999 }
+  free: { tokenLimit: 50000, messageLimit: 5000, postLimit: 5, contactLimit: 10, maxPages: 1 },
+  starter: { tokenLimit: 500000, messageLimit: 50000, postLimit: 20, contactLimit: 2500, maxPages: 3 },
+  business: { tokenLimit: 2500000, messageLimit: 250000, postLimit: 60, contactLimit: 15000, maxPages: 10 },
+  agency: { tokenLimit: 10000000, messageLimit: 10000000, postLimit: 99999, contactLimit: 50000, maxPages: 25 },
+  custom: { tokenLimit: 1000000, messageLimit: 100000, postLimit: 30, contactLimit: 5000, maxPages: 5 }
+};
+
+const MENU_PERMISSION_ITEMS = [
+  { id: 'overview', label: 'Overview Dashboard' },
+  { id: 'social-media', label: 'Social Media Accounts' },
+  { id: 'auto-post', label: 'Auto Post & Drive Sync' },
+  { id: 'api-integrations', label: 'Social Media APIs & Keys' },
+  { id: 'ai-config', label: 'Business & Sheets AI' },
+  { id: 'orders', label: 'Orders & Leads' },
+  { id: 'simulator', label: 'Chat Simulator' },
+  { id: 'profile', label: 'Profile & Subscription' }
+];
+
+const FEATURE_CAPABILITY_ITEMS = [
+  { id: 'allow_instagram', label: 'Instagram Channel & DM' },
+  { id: 'allow_whatsapp', label: 'WhatsApp Cloud & Orders' },
+  { id: 'allow_linkedin', label: 'LinkedIn Auto-Post' },
+  { id: 'allow_drive_sync', label: 'Google Drive Auto-Sync' },
+  { id: 'allow_custom_api_keys', label: 'Custom API Keys Override' }
+];
+
+const getDefaultTierPerms = (tier = 'free') => {
+  const t = String(tier || 'free').toLowerCase();
+  return {
+    menus: MENU_PERMISSION_ITEMS.map((m) => m.id),
+    features: {
+      allow_instagram: ['starter', 'business', 'agency'].includes(t),
+      allow_whatsapp: ['business', 'agency'].includes(t),
+      allow_linkedin: ['business', 'agency'].includes(t),
+      allow_drive_sync: ['starter', 'business', 'agency'].includes(t),
+      allow_custom_api_keys: ['agency'].includes(t)
+    }
+  };
 };
 
 export default function UsersManager({ 
   users = [], 
   pages = [],
+  packages = [],
   settings = {},
   onSaveSettings,
   onUpdateUserPlan, 
@@ -65,11 +103,141 @@ export default function UsersManager({
 
   /* General Notification */
   const [actionNotice, setActionNotice] = useState('');
+  const [openFeatureMenuUserId, setOpenFeatureMenuUserId] = useState(null);
+  const [featurePopoverCoords, setFeaturePopoverCoords] = useState({ top: 0, left: 0, flipUp: false });
+  const featureDropdownContainerRef = useRef(null);
 
-  /* Helper: Parse user quota usage & custom limits from Supabase platform_settings or localStorage */
+  /* Admin Custom Plan Assign Modal State */
+  const [customPlanTargetUser, setCustomPlanTargetUser] = useState(null);
+  const [customBuild, setCustomBuild] = useState({
+    pages: 5,
+    contacts: 5000,
+    tokens: 1000000,
+    messages: 100000,
+    posts: 40,
+    features: {
+      allow_instagram: true,
+      allow_whatsapp: false,
+      allow_linkedin: false,
+      allow_drive_sync: true,
+      allow_custom_api_keys: false
+    }
+  });
+  const [savingCustomAssign, setSavingCustomAssign] = useState(false);
+
+  const openFeaturesDropdown = (ev, userId) => {
+    if (openFeatureMenuUserId === userId) {
+      setOpenFeatureMenuUserId(null);
+      return;
+    }
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const menuH = 380;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const flipUp = spaceBelow < menuH && rect.top > menuH * 0.6;
+    const top = flipUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - menuH - 12, rect.bottom + 6);
+    const left = Math.max(12, Math.min(window.innerWidth - 276, rect.left));
+    setFeaturePopoverCoords({ top, left, flipUp });
+    setOpenFeatureMenuUserId(userId);
+  };
+
+  useEffect(() => {
+    const handleDocClick = (ev) => {
+      if (featureDropdownContainerRef.current && !featureDropdownContainerRef.current.contains(ev.target)) {
+        setOpenFeatureMenuUserId(null);
+      }
+    };
+    const handleScrollClose = () => {
+      setOpenFeatureMenuUserId(null);
+    };
+    document.addEventListener('mousedown', handleDocClick);
+    window.addEventListener('scroll', handleScrollClose, true);
+    return () => {
+      document.removeEventListener('mousedown', handleDocClick);
+      window.removeEventListener('scroll', handleScrollClose, true);
+    };
+  }, []);
+
+  const getUserEffectivePermissions = (user) => {
+    const defaults = getDefaultTierPerms(user?.plan_tier || 'free');
+    const raw = settings?.[`user_permissions_${user?.id}`];
+    if (!raw) return defaults;
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return {
+        menus: Array.isArray(parsed?.menus) && parsed.menus.length > 0 ? parsed.menus : defaults.menus,
+        features: { ...defaults.features, ...(parsed?.features || {}) }
+      };
+    } catch {
+      return defaults;
+    }
+  };
+
+  const handleToggleUserPermission = async (user, category, key) => {
+    if (!onSaveSettings || !user?.id) return;
+    const current = getUserEffectivePermissions(user);
+    let nextPerms;
+    if (category === 'menu') {
+      const exists = current.menus.includes(key);
+      const nextMenus = exists
+        ? current.menus.filter((m) => m !== key)
+        : [...current.menus, key];
+      if (nextMenus.length === 0) return;
+      nextPerms = { ...current, menus: nextMenus };
+    } else {
+      nextPerms = {
+        ...current,
+        features: {
+          ...current.features,
+          [key]: !current.features[key]
+        }
+      };
+    }
+    await onSaveSettings({
+      [`user_permissions_${user.id}`]: JSON.stringify(nextPerms)
+    });
+    setActionNotice(`Updated menu & feature visibility for ${user.email}`);
+    setTimeout(() => setActionNotice(''), 2500);
+  };
+
+  const handleResetUserPermissions = async (user) => {
+    if (!onSaveSettings || !user?.id) return;
+    const defaults = getDefaultTierPerms(user?.plan_tier || 'free');
+    await onSaveSettings({
+      [`user_permissions_${user.id}`]: JSON.stringify(defaults)
+    });
+    setActionNotice(`Reset features to ${String(user.plan_tier || 'free').toUpperCase()} tier defaults`);
+    setTimeout(() => setActionNotice(''), 2500);
+  };
+
+  /* Helper: Parse user quota usage & custom limits from Supabase platform_settings or live packages */
   const getUserQuotaStats = (user) => {
     const planKey = String(user?.plan_tier || 'free').toLowerCase();
     const basePlan = PLAN_DEFAULT_QUOTAS[planKey] || PLAN_DEFAULT_QUOTAS.free;
+    const matchedPkg = Array.isArray(packages)
+      ? packages.find((p) => String(p.id || '').toLowerCase() === planKey)
+      : null;
+    const pickNum = (val, fallback) => {
+      if (val === '' || val === null || val === undefined) return fallback;
+      const num = Number(val);
+      return Number.isFinite(num) && num >= 0 ? num : fallback;
+    };
+    const parsePkgNum = (regex, fb) => {
+      if (!matchedPkg || !Array.isArray(matchedPkg.features)) return fb;
+      const ln = matchedPkg.features.find((f) => regex.test(String(f || '')) && (/[0-9]/.test(String(f || '')) || /unlimited/i.test(String(f || ''))))
+        || matchedPkg.features.find((f) => regex.test(String(f || '')));
+      if (!ln) return fb;
+      if (/unlimited/i.test(ln)) return 99999;
+      const m = String(ln).match(/([0-9][0-9.,]*)\s*([kmb])?/i);
+      if (!m) return fb;
+      const n = Number(m[1].replace(/,/g, ''));
+      if (!Number.isFinite(n) || n < 0) return fb;
+      const s = (m[2] || '').toUpperCase();
+      if (s === 'K') return Math.round(n * 1000);
+      if (s === 'M') return Math.round(n * 1000000);
+      if (s === 'B') return Math.round(n * 1000000000);
+      return Math.round(n);
+    };
+
     const settingKey = `quota_usage_${user?.id}`;
     let parsed = null;
 
@@ -93,13 +261,22 @@ export default function UsersManager({
     const tokensUsed = Number(parsed?.tokensUsed) || 0;
     const messagesUsed = Number(parsed?.messagesUsed) || 0;
     const postsUsed = Number(parsed?.postsUsed) || 0;
-    const tokenLimit = parsed?.customTokenLimit ? Number(parsed.customTokenLimit) : basePlan.tokenLimit;
-    const messageLimit = parsed?.customMessageLimit ? Number(parsed.customMessageLimit) : basePlan.messageLimit;
-    const postLimit = parsed?.customPostLimit ? Number(parsed.customPostLimit) : basePlan.postLimit;
+    const contactsUsed = Number(parsed?.contactsUsed) || 0;
+    const tierTokenLimit = pickNum(matchedPkg?.token_limit, parsePkgNum(/ai token|bot ai/i, basePlan.tokenLimit));
+    const tierMessageLimit = pickNum(matchedPkg?.message_limit, parsePkgNum(/message credit|messages/i, basePlan.messageLimit));
+    const tierPostLimit = pickNum(matchedPkg?.post_limit, parsePkgNum(/auto-post|social auto/i, basePlan.postLimit));
+    const tierContactLimit = pickNum(matchedPkg?.contact_limit, parsePkgNum(/contact/i, basePlan.contactLimit));
+
+    const tokenLimit = pickNum(parsed?.customTokenLimit, tierTokenLimit);
+    const messageLimit = pickNum(parsed?.customMessageLimit, tierMessageLimit);
+    const postLimit = pickNum(parsed?.customPostLimit, tierPostLimit);
+    const contactLimit = pickNum(parsed?.customContactLimit, tierContactLimit);
 
     const tokensRemaining = Math.max(0, tokenLimit - tokensUsed);
     const messagesRemaining = Math.max(0, messageLimit - messagesUsed);
+    const contactsRemaining = Math.max(0, contactLimit - contactsUsed);
     const isTokenExhausted = tokensUsed >= tokenLimit;
+    const isContactExhausted = contactsUsed >= contactLimit;
 
     /* Calculate Next Token Reset Date */
     let nextResetDate = null;
@@ -135,6 +312,10 @@ export default function UsersManager({
       messagesRemaining,
       postsUsed,
       postLimit,
+      contactsUsed,
+      contactLimit,
+      contactsRemaining,
+      isContactExhausted,
       nextResetDate
     };
   };
@@ -149,9 +330,11 @@ export default function UsersManager({
         messagesUsed: currentStats.messagesUsed,
         tokensUsed: currentStats.tokensUsed,
         postsUsed: currentStats.postsUsed,
+        contactsUsed: currentStats.contactsUsed,
         customTokenLimit: currentStats.rawParsed.customTokenLimit || null,
         customMessageLimit: currentStats.rawParsed.customMessageLimit || null,
         customPostLimit: currentStats.rawParsed.customPostLimit || null,
+        customContactLimit: currentStats.rawParsed.customContactLimit || null,
         nextResetAt: currentStats.rawParsed.nextResetAt || currentStats.nextResetDate.toISOString(),
         ...updatedFields,
         updatedAt: new Date().toISOString()
@@ -198,7 +381,96 @@ export default function UsersManager({
     return matchesSearch && matchesPlan && matchesStatus;
   });
 
+  const handleOpenAssignCustomPlan = (user) => {
+    const q = getUserQuotaStats(user);
+    const p = getUserEffectivePermissions(user);
+    setCustomBuild({
+      pages: Math.max(1, Number(user.max_pages) || 5),
+      contacts: Math.max(500, q.contactLimit || 5000),
+      tokens: Math.max(50000, q.tokenLimit || 1000000),
+      messages: Math.max(5000, q.messageLimit || 100000),
+      posts: q.postLimit >= 9999 ? 100 : Math.max(5, q.postLimit || 40),
+      features: { ...p.features }
+    });
+    setCustomPlanTargetUser(user);
+  };
+
+  const computeAdminCustomMonthlyBdt = () => {
+    let rates = {
+      baseFeeBdt: 300,
+      perPageBdt: 250,
+      per1kContactsBdt: 40,
+      per100kTokensBdt: 60,
+      per10kMessagesBdt: 15,
+      perPostBdt: 10,
+      instagramAddonBdt: 250,
+      whatsappAddonBdt: 450,
+      linkedinAddonBdt: 200,
+      driveSyncAddonBdt: 200,
+      customApiAddonBdt: 400
+    };
+    try {
+      if (settings?.pricing_display_config) {
+        const parsed = JSON.parse(settings.pricing_display_config);
+        if (parsed?.customPlan?.rates) rates = { ...rates, ...parsed.customPlan.rates };
+      }
+    } catch {
+      /* fallback defaults */
+    }
+    return (
+      Number(rates.baseFeeBdt || 300) +
+      customBuild.pages * Number(rates.perPageBdt || 250) +
+      Math.round((customBuild.contacts / 1000) * Number(rates.per1kContactsBdt || 40)) +
+      Math.round((customBuild.tokens / 100000) * Number(rates.per100kTokensBdt || 60)) +
+      Math.round((customBuild.messages / 10000) * Number(rates.per10kMessagesBdt || 15)) +
+      customBuild.posts * Number(rates.perPostBdt || 10) +
+      (customBuild.features.allow_instagram ? Number(rates.instagramAddonBdt || 250) : 0) +
+      (customBuild.features.allow_whatsapp ? Number(rates.whatsappAddonBdt || 450) : 0) +
+      (customBuild.features.allow_linkedin ? Number(rates.linkedinAddonBdt || 200) : 0) +
+      (customBuild.features.allow_drive_sync ? Number(rates.driveSyncAddonBdt || 200) : 0) +
+      (customBuild.features.allow_custom_api_keys ? Number(rates.customApiAddonBdt || 400) : 0)
+    );
+  };
+
+  const handleSaveCustomAssign = async (e) => {
+    e.preventDefault();
+    if (!customPlanTargetUser?.id) return;
+    setSavingCustomAssign(true);
+    try {
+      if (onUpdateUserPlan) {
+        await onUpdateUserPlan(customPlanTargetUser.id, 'custom', Number(customBuild.pages) || 1);
+      }
+      await handlePersistUserQuota(
+        customPlanTargetUser,
+        {
+          customTokenLimit: Number(customBuild.tokens) || 500000,
+          customMessageLimit: Number(customBuild.messages) || 50000,
+          customPostLimit: Number(customBuild.posts) || 20,
+          customContactLimit: Number(customBuild.contacts) || 2500
+        },
+        `Custom Plan assigned & synced for ${customPlanTargetUser.email}`
+      );
+      const curPerms = getUserEffectivePermissions(customPlanTargetUser);
+      if (onSaveSettings) {
+        await onSaveSettings({
+          [`user_permissions_${customPlanTargetUser.id}`]: JSON.stringify({
+            menus: curPerms.menus,
+            features: customBuild.features
+          })
+        });
+      }
+      setCustomPlanTargetUser(null);
+    } finally {
+      setSavingCustomAssign(false);
+    }
+  };
+
   const handlePlanChange = async (userId, newPlan) => {
+    if (newPlan === 'custom') {
+      const targetUser = users.find((u) => u.id === userId);
+      if (targetUser) handleOpenAssignCustomPlan(targetUser);
+      return;
+    }
     try {
       await onUpdateUserPlan(userId, newPlan);
       setActionNotice(`Plan successfully updated to ${newPlan.toUpperCase()}!`);
@@ -328,7 +600,8 @@ export default function UsersManager({
             <option value="free">Free Tier</option>
             <option value="starter">Starter Plan</option>
             <option value="business">Business Plan</option>
-            <option value="agency">Agency / Pro Plan</option>
+            <option value="agency">Agency Plan (25 Pages)</option>
+            <option value="custom">Custom Plan</option>
           </select>
         </div>
 
@@ -354,6 +627,7 @@ export default function UsersManager({
                 <th className="py-3.5 px-4">User Email / Account</th>
                 <th className="py-3.5 px-4">Role</th>
                 <th className="py-3.5 px-4">Plan &amp; Package</th>
+                <th className="py-3.5 px-4">Features &amp; Menus</th>
                 <th className="py-3.5 px-4">Tokens, Msg Credits &amp; Posts</th>
                 <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-4">Registered</th>
@@ -363,7 +637,7 @@ export default function UsersManager({
             <tbody className="divide-y divide-slate-800">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="py-12 text-center text-slate-500">
+                  <td colSpan="8" className="py-12 text-center text-slate-500">
                     No users match the current filter criteria.
                   </td>
                 </tr>
@@ -427,25 +701,127 @@ export default function UsersManager({
                           <option value="starter">Starter</option>
                           <option value="business">Business</option>
                           <option value="agency">Agency</option>
+                          <option value="custom">Custom Plan...</option>
                         </select>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAssignCustomPlan(user)}
+                          className="mt-1 text-[10px] text-amber-300 hover:text-amber-200 font-semibold flex items-center space-x-1"
+                        >
+                          <Sliders className="w-2.5 h-2.5" />
+                          <span>Configure Custom Plan</span>
+                        </button>
                         <select
-                          value={settings?.[`user_bot_mode_${user.id}`] || 'flow'}
+                          value={settings?.[`user_bot_mode_${user.id}`] || 'hybrid'}
                           onChange={(e) => handleUserBotModeChange(user.id, e.target.value)}
                           title="Assign Bot Execution Mode for this Customer"
                           className="mt-1.5 w-full max-w-[165px] px-2 py-1 rounded-lg bg-slate-950 border border-slate-700/80 text-emerald-300 text-[10px] font-semibold focus:outline-none focus:border-emerald-500"
                         >
-                          <option value="flow">Bot: Flow-Based (Default)</option>
-                          <option value="hybrid">Bot: Hybrid (Flow+AI)</option>
+                          <option value="hybrid">Bot: Hybrid (Flow+AI Default)</option>
+                          <option value="flow">Bot: Pure Flow (0 AI Token)</option>
                           <option value="ai">Bot: Full AI Agent</option>
                         </select>
                         <span className="text-[10px] text-slate-400 block mt-1 font-mono">
-                          {user.plan_tier === 'agency' || Number(user.max_pages) >= 999 ? 'Unlimited' : (user.max_pages || 1)} Channels
+                          {user.plan_tier === 'agency' ? Math.min(25, Number(user.max_pages) || 25) : (user.max_pages || 1)} Channels Max
                         </span>
                         {isFreeTrialExpired && (
                           <span className="text-[9px] text-amber-400 font-bold block mt-0.5">
                             Free Tier Expired
                           </span>
                         )}
+                      </td>
+
+                      {/* Per-User Menu & Features Checkbox Dropdown (Portal z-[9999] so never clipped by table scroll) */}
+                      <td className="py-3.5 px-4">
+                        {(() => {
+                          const userPerms = getUserEffectivePermissions(user);
+                          const isMenuOpen = openFeatureMenuUserId === user.id;
+                          const totalEnabled = userPerms.menus.length + Object.values(userPerms.features).filter(Boolean).length;
+                          const totalAll = MENU_PERMISSION_ITEMS.length + FEATURE_CAPABILITY_ITEMS.length;
+                          return (
+                            <div>
+                              <button
+                                type="button"
+                                onMouseDown={(ev) => ev.stopPropagation()}
+                                onClick={(ev) => openFeaturesDropdown(ev, user.id)}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-purple-500/60 text-slate-200 text-[11px] font-semibold flex items-center space-x-1.5 transition"
+                              >
+                                <Sliders className="w-3 h-3 text-purple-400 shrink-0" />
+                                <span>Features ({totalEnabled}/{totalAll})</span>
+                                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
+                              </button>
+
+                              {isMenuOpen && createPortal(
+                                <div
+                                  ref={featureDropdownContainerRef}
+                                  style={{
+                                    position: 'fixed',
+                                    top: `${featurePopoverCoords.top}px`,
+                                    left: `${featurePopoverCoords.left}px`,
+                                    zIndex: 9999
+                                  }}
+                                  className="w-64 rounded-xl bg-slate-900 border border-purple-500/60 shadow-2xl shadow-black/80 p-3 space-y-2.5"
+                                >
+                                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                                      Visible Dashboard Menus
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetUserPermissions(user)}
+                                      className="text-[10px] text-sky-400 hover:underline font-semibold"
+                                    >
+                                      Tier Default
+                                    </button>
+                                  </div>
+                                  <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+                                    {MENU_PERMISSION_ITEMS.map((m) => {
+                                      const checked = userPerms.menus.includes(m.id);
+                                      return (
+                                        <label
+                                          key={m.id}
+                                          className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => handleToggleUserPermission(user, 'menu', m.id)}
+                                            className="w-3.5 h-3.5 rounded text-purple-600 border-slate-700 bg-slate-950"
+                                          />
+                                          <span>{m.label}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <div className="border-t border-slate-800 pt-2 space-y-1">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block pb-0.5">
+                                      Platform &amp; Feature Locks
+                                    </span>
+                                    {FEATURE_CAPABILITY_ITEMS.map((f) => {
+                                      const checked = Boolean(userPerms.features[f.id]);
+                                      return (
+                                        <label
+                                          key={f.id}
+                                          className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => handleToggleUserPermission(user, 'feature', f.id)}
+                                            className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-700 bg-slate-950"
+                                          />
+                                          <span>{f.label}</span>
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                </div>,
+                                document.body
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-4 font-mono">
@@ -470,25 +846,26 @@ export default function UsersManager({
                           </div>
                           <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
                             <span>Msg: <strong className="text-emerald-400">{quotaStats.messagesUsed.toLocaleString()}</strong>/{quotaStats.messageLimit.toLocaleString()}</span>
+                            <span>Contacts: <strong className={quotaStats.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'}>{quotaStats.contactsUsed.toLocaleString()}</strong>/{quotaStats.contactLimit.toLocaleString()}</span>
                             <span>Posts: <strong className="text-sky-300">{quotaStats.postsUsed.toLocaleString()}</strong>/{quotaStats.postLimit >= 9999 ? '∞' : quotaStats.postLimit}</span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[10px] text-slate-500">
                               Resets: {resetFormatted}
                             </span>
-                            {(quotaStats.tokensUsed > 0 || quotaStats.messagesUsed > 0) && (
+                            {(quotaStats.tokensUsed > 0 || quotaStats.messagesUsed > 0 || quotaStats.contactsUsed > 0) && (
                               <button
                                 type="button"
                                 disabled={savingTokenQuota}
                                 onClick={() =>
                                   handlePersistUserQuota(
                                     user,
-                                    { tokensUsed: 0, messagesUsed: 0 },
+                                    { tokensUsed: 0, messagesUsed: 0, contactsUsed: 0 },
                                     `Reset usage counters to 0 for ${user.email}`
                                   )
                                 }
                                 className="px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold transition"
-                                title="Reset message and token counters back to 0"
+                                title="Reset message, contact and token counters back to 0"
                               >
                                 Reset (0)
                               </button>
@@ -808,16 +1185,22 @@ export default function UsersManager({
                     </div>
                   </div>
 
-                  {/* Message Credits & Auto-Posts Usage Counters */}
-                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  {/* Message Credits, Unique Contacts & Auto-Posts Usage Counters */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold">Message Credits</span>
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Msg Credits</span>
                       <span className="font-mono font-bold text-emerald-400">
                         {viewingQuota.messagesUsed.toLocaleString()} / {viewingQuota.messageLimit.toLocaleString()}
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
-                      <span className="text-[10px] uppercase text-slate-400 font-bold">Social Auto-Posts</span>
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Unique Contacts</span>
+                      <span className={`font-mono font-bold ${viewingQuota.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'}`}>
+                        {viewingQuota.contactsUsed.toLocaleString()} / {viewingQuota.contactLimit.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-between">
+                      <span className="text-[10px] uppercase text-slate-400 font-bold">Auto-Posts</span>
                       <span className="font-mono font-bold text-sky-300">
                         {viewingQuota.postsUsed.toLocaleString()} / {viewingQuota.postLimit >= 9999 ? 'Unlimited' : viewingQuota.postLimit}
                       </span>
@@ -894,8 +1277,8 @@ export default function UsersManager({
                         const nextCycle = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
                         handlePersistUserQuota(
                           viewingUser,
-                          { tokensUsed: 0, messagesUsed: 0, nextResetAt: nextCycle },
-                          `Used tokens reset to 0 for ${viewingUser.email}`
+                          { tokensUsed: 0, messagesUsed: 0, contactsUsed: 0, nextResetAt: nextCycle },
+                          `Used counters reset to 0 for ${viewingUser.email}`
                         );
                       }}
                       className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition shrink-0"
@@ -946,7 +1329,7 @@ export default function UsersManager({
                   <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Allowed Pages Quota</p>
                     <p className="font-semibold text-white mt-0.5">
-                      {viewingUser.plan_tier === 'agency' ? 'Unlimited' : (viewingUser.max_pages || 1)} Pages
+                      {viewingUser.plan_tier === 'agency' ? '25' : (viewingUser.max_pages || 1)} Pages
                     </p>
                   </div>
 
@@ -996,6 +1379,146 @@ export default function UsersManager({
           </div>
         );
       })()}
+
+      {/* Admin Custom Plan Assign & Calculator Modal */}
+      {customPlanTargetUser && (
+        <div className="fixed inset-0 z-[9998] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-amber-500/40 rounded-2xl max-w-xl w-full p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center">
+                  <Sliders className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Assign Custom Plan</h3>
+                  <p className="text-[11px] text-slate-400">User: {customPlanTargetUser.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCustomPlanTargetUser(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCustomAssign} className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Connected Pages
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="500"
+                    value={customBuild.pages}
+                    onChange={(e) => setCustomBuild((prev) => ({ ...prev, pages: Number(e.target.value) || 1 }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Unique Contacts
+                  </label>
+                  <input
+                    type="number"
+                    min="10"
+                    step="500"
+                    value={customBuild.contacts}
+                    onChange={(e) => setCustomBuild((prev) => ({ ...prev, contacts: Number(e.target.value) || 100 }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-cyan-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    AI Tokens / Month
+                  </label>
+                  <input
+                    type="number"
+                    min="10000"
+                    step="50000"
+                    value={customBuild.tokens}
+                    onChange={(e) => setCustomBuild((prev) => ({ ...prev, tokens: Number(e.target.value) || 50000 }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-purple-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Message Credits / Mo
+                  </label>
+                  <input
+                    type="number"
+                    min="1000"
+                    step="5000"
+                    value={customBuild.messages}
+                    onChange={(e) => setCustomBuild((prev) => ({ ...prev, messages: Number(e.target.value) || 5000 }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-emerald-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Auto-Posts / Month
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={customBuild.posts}
+                    onChange={(e) => setCustomBuild((prev) => ({ ...prev, posts: Number(e.target.value) || 5 }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-amber-300 font-mono"
+                  />
+                </div>
+                <div className="p-2.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex flex-col justify-center">
+                  <span className="text-[10px] uppercase font-bold text-indigo-300">Calc Monthly Rate</span>
+                  <span className="text-base font-black text-white">৳{computeAdminCustomMonthlyBdt().toLocaleString()}</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                  Enabled Platforms &amp; Modules
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {FEATURE_CAPABILITY_ITEMS.map((f) => (
+                    <label key={f.id} className="flex items-center space-x-2 text-xs text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(customBuild.features[f.id])}
+                        onChange={() =>
+                          setCustomBuild((prev) => ({
+                            ...prev,
+                            features: { ...prev.features, [f.id]: !prev.features[f.id] }
+                          }))
+                        }
+                        className="w-4 h-4 rounded text-amber-500 border-slate-700 bg-slate-900"
+                      />
+                      <span>{f.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCustomPlanTargetUser(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCustomAssign}
+                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition shadow-lg shadow-amber-500/20 disabled:opacity-50"
+                >
+                  {savingCustomAssign ? 'Assigning...' : 'Assign & Activate Custom Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Custom Delete Confirmation Modal */}
       <ConfirmDeleteModal

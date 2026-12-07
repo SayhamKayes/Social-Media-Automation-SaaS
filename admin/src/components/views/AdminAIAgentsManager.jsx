@@ -58,7 +58,7 @@ const DEFAULT_MASTER_KNOWLEDGE = `# Business Policies & FAQ
 - Revision Policy: Up to 3 free revisions included with every base package.`;
 
 const DEFAULT_FLOW_TEMPLATE = {
-  botMode: 'flow',
+  botMode: 'hybrid',
   welcomeKeywords: ['hi', 'hello', 'hey', 'start', 'menu', 'assalamualaikum', 'salam', 'হ্যালো', 'হাই', 'শুরু', 'মেনু'],
   welcomeMessage: 'আসসালামু আলাইকুম! {{business_name}}-এ স্বাগতম। নিচের যেকোনো অপশন বেছে নিন অথবা আপনার প্রশ্ন লিখুন:',
   blockedKeywords: '',
@@ -208,7 +208,7 @@ export default function AdminAIAgentsManager({
   /* Global Bot Engine Policy & Default Flow Template */
   const [costPolicy, setCostPolicy] = useState(() =>
     parseJsonSafe(settings?.ai_cost_policy, {
-      globalBotMode: 'flow',
+      globalBotMode: 'hybrid',
       requireByokForFreeAndStarter: true
     })
   );
@@ -240,7 +240,7 @@ export default function AdminAIAgentsManager({
     if (settings?.ai_cost_policy) {
       setCostPolicy(
         parseJsonSafe(settings.ai_cost_policy, {
-          globalBotMode: 'flow',
+          globalBotMode: 'hybrid',
           requireByokForFreeAndStarter: true
         })
       );
@@ -1031,12 +1031,12 @@ export default function AdminAIAgentsManager({
                   Global Default Bot Mode
                 </label>
                 <select
-                  value={costPolicy.globalBotMode || 'flow'}
+                  value={costPolicy.globalBotMode || 'hybrid'}
                   onChange={(e) => setCostPolicy(prev => ({ ...prev, globalBotMode: e.target.value }))}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-semibold focus:outline-none focus:border-sky-500"
                 >
-                  <option value="flow">Pure Flow-Based Mode (Default)</option>
-                  <option value="hybrid">Hybrid Mode (Flow-First + AI Fallback)</option>
+                  <option value="hybrid">Hybrid Mode (Flow-First + AI Fallback - Default)</option>
+                  <option value="flow">Pure Flow-Based Mode (0 AI Token)</option>
                   <option value="ai">Full AI Agent Mode (Always Use Gemini)</option>
                 </select>
               </div>
@@ -1050,9 +1050,9 @@ export default function AdminAIAgentsManager({
                     className="mt-0.5 rounded border-slate-700 bg-slate-900 text-emerald-500"
                   />
                   <span>
-                    <strong className="text-emerald-300 block">Require Own Gemini Key for Free &amp; Starter Tiers</strong>
+                    <strong className="text-emerald-300 block">Require Own Gemini Key (BYOK) for Free &amp; Starter Tiers</strong>
                     <span className="text-[11px] text-slate-400 block mt-0.5">
-                      Free and Starter users stay on Flow Mode unless they add a Gemini API Key or you assign Hybrid/AI mode.
+                      Free &amp; Starter plans strictly use Flow replies (0 AI cost) unless the customer adds their own Gemini API Key. Business/Agency/Custom plans use Platform Master AI automatically.
                     </span>
                   </span>
                 </label>

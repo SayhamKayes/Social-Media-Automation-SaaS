@@ -34,7 +34,7 @@ export const extractPlanFromTransaction = (txn) => {
   const amt = Number(txn?.amount) || 0;
 
   if (oid.includes('AGENCY') || notes.includes('agency') || amt >= 9000) {
-    return { planId: 'agency', planName: 'Agency Enterprise', maxPages: 9999 };
+    return { planId: 'agency', planName: 'Agency Enterprise', maxPages: 25 };
   }
   if (oid.includes('BUSINESS') || notes.includes('business') || amt >= 3500) {
     return { planId: 'business', planName: 'Business Pro', maxPages: 10 };
