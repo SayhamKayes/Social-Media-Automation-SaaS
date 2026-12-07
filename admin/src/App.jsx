@@ -18,25 +18,39 @@ import AdminProfileSmtp from './components/views/AdminProfileSmtp';
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 
 /* Fallback Mock Data for instant developer preview */
+const DEFAULT_CONTACT_LIMITS = {
+  free: 10,
+  starter: 2500,
+  business: 15000,
+  agency: 50000
+};
+
+const DEFAULT_PAGES_LIMITS = {
+  free: 1,
+  starter: 3,
+  business: 10,
+  agency: 25
+};
+
 const INITIAL_DEFAULT_PACKAGES = [
   {
     id: 'free',
     name: 'Free Trial',
-    badge: 'Default',
+    badge: '1 Month',
     badge_color: 'bg-slate-800 text-slate-300',
     price_bdt: '৳0',
     price_usd: '$0',
     period: '1 Month',
     pages_allowed: 1,
-    description: 'Introductory plan for small pages testing AI sales automation.',
+    contact_limit: 10,
+    description: '1-month trial for 1 social account. Upgrade required after 30 days.',
     features: [
-      'Connect Account: 1 Social Account (FB)',
-      'Message Credit: 5K / Month',
-      'Bot AI Token: 50K / Month',
-      'Social Auto-Post: 5 / Month',
-      'Google Gemini AI Sales Consultant',
-      'Google Sheets Product & FAQ Lookup',
-      'Automated Messenger Order Capture'
+      '1 Social Account (FB Only)',
+      '10 Unique Contacts Limit',
+      '5K Messages / 50K AI Tokens',
+      '5 Social Auto-Posts / Month',
+      'FB Automated Order Capture',
+      'Google Sheets & FAQ Lookup'
     ],
     is_popular: false,
     display_order: 1
@@ -50,15 +64,15 @@ const INITIAL_DEFAULT_PACKAGES = [
     price_usd: '$15',
     period: '/ mo',
     pages_allowed: 3,
-    description: 'Ideal for independent shops and boutique ecommerce brands.',
+    contact_limit: 2500,
+    description: 'Ideal for boutique ecommerce shops on Facebook & Instagram.',
     features: [
-      'Connect Account: 3 Social Accounts (FB & IG)',
-      'Message Credit: 50K / Month',
-      'Bot AI Token: 500K / Month',
-      'Social Auto-Post: 20 / Month',
-      'Messenger & Instagram DM Order Capture',
-      'PC Photo to Google Drive & Sheet Auto-Sync',
-      'Automated Sales Consultant Funnel'
+      '3 Social Accounts (FB & IG)',
+      '2,500 Unique Contacts Limit',
+      '50K Messages / 500K AI Tokens',
+      '20 Social Auto-Posts / Month',
+      'FB & IG DM Order Capture',
+      'Google Drive & Sheet Auto-Sync'
     ],
     is_popular: true,
     display_order: 2
@@ -72,15 +86,15 @@ const INITIAL_DEFAULT_PACKAGES = [
     price_usd: '$39',
     period: '/ mo',
     pages_allowed: 10,
-    description: 'High-volume businesses needing multi-channel auto-sales bots.',
+    contact_limit: 15000,
+    description: 'High-volume brands automating FB, IG, WhatsApp & LinkedIn.',
     features: [
-      'Connect Account: 10 Social Accounts (FB, IG, WA, LinkedIn)',
-      'Message Credit: 250K / Month',
-      'Bot AI Token: 2.5M / Month',
-      'Social Auto-Post: 60 / Month',
-      'Omnichannel Messenger, IG & WhatsApp Order Panel',
-      'PC Photo to Google Drive & Sheet Auto-Post',
-      'Priority Gemini AI Response Speed'
+      '10 Social Accounts (All Platforms)',
+      '15,000 Unique Contacts Limit',
+      '250K Messages / 2.5M AI Tokens',
+      '60 Social Auto-Posts / Month',
+      'Omnichannel Order Panel',
+      'Priority Gemini AI & Drive Sync'
     ],
     is_popular: false,
     display_order: 3
@@ -93,17 +107,16 @@ const INITIAL_DEFAULT_PACKAGES = [
     price_bdt: '৳9,999',
     price_usd: '$99',
     period: '/ mo',
-    pages_allowed: 9999,
-    description: 'For digital agencies managing dozens of client brand pages.',
+    pages_allowed: 25,
+    contact_limit: 50000,
+    description: 'Built for agencies managing up to 25 client brand pages.',
     features: [
-      'Connect Account: Unlimited Social Accounts',
-      'Message Credit: 10M / Month',
-      'Bot AI Token: 10M / Month',
-      'Social Auto-Post: Unlimited / Month',
-      'Manage Unlimited Client Brand Pages & Prompts',
-      'Custom Gemini, Meta & LinkedIn API Key Override',
-      'Omnichannel Orders & Leads Export (FB, IG, WA)',
-      '24/7 Priority VIP Uptime & Workflow Support'
+      '25 Social Accounts (All Platforms)',
+      '50,000 Unique Contacts Limit',
+      '10M Messages / 10M AI Tokens',
+      'Unlimited Social Auto-Posts',
+      'Custom Gemini & Social API Keys',
+      'Omnichannel Export & VIP Support'
     ],
     is_popular: false,
     display_order: 4
@@ -124,10 +137,10 @@ export default function App() {
     full_name: 'Sayham Kayes'
   });
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(true);
-  
+
   /* Default active tab is Overview */
   const [activeTab, setActiveTab] = useState('overview');
-  
+
   /* Unread Notification Dots State (disappears when tab is opened) */
   const [unreadTabs, setUnreadTabs] = useState({
     users: false,
@@ -148,9 +161,51 @@ export default function App() {
       fetchData();
     }
   };
-  
-  const [users, setUsers] = useState(INITIAL_MOCK_USERS);
-  const [packages, setPackages] = useState(INITIAL_DEFAULT_PACKAGES);
+
+const DEFAULT_MESSAGE_LIMITS = { free: 5000, starter: 50000, business: 250000, agency: 10000000 };
+const DEFAULT_TOKEN_LIMITS = { free: 50000, starter: 500000, business: 2500000, agency: 10000000 };
+const DEFAULT_POST_LIMITS = { free: 5, starter: 20, business: 60, agency: 99999 };
+
+const pickFiniteNum = (val, fallback) => {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
+const parsePkgFeatureNum = (features = [], regex, fallback = 0) => {
+  if (!Array.isArray(features)) return fallback;
+  const line = features.find((f) => regex.test(String(f || '')) && (/[0-9]/.test(String(f || '')) || /unlimited/i.test(String(f || ''))))
+    || features.find((f) => regex.test(String(f || '')));
+  if (!line) return fallback;
+  if (/unlimited/i.test(line)) return 99999;
+  const m = String(line).match(/([0-9][0-9.,]*)\s*([kmb])?/i);
+  if (!m) return fallback;
+  const n = Number(m[1].replace(/,/g, ''));
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  const suf = (m[2] || '').toUpperCase();
+  if (suf === 'K') return Math.round(n * 1000);
+  if (suf === 'M') return Math.round(n * 1000000);
+  if (suf === 'B') return Math.round(n * 1000000000);
+  return Math.round(n);
+};
+
+const getCachedAdminPackages = () => {
+  try {
+    const raw = localStorage.getItem('saas_admin_packages_cache');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+};
+
+const initialCachedAdminPkgs = getCachedAdminPackages();
+const [users, setUsers] = useState(INITIAL_MOCK_USERS);
+  const [packages, setPackages] = useState(() => initialCachedAdminPkgs || (isSupabaseConfigured() ? [] : INITIAL_DEFAULT_PACKAGES));
+  const [isAdminDataLoaded, setIsAdminDataLoaded] = useState(() => !isSupabaseConfigured() || Boolean(initialCachedAdminPkgs));
   const [pages, setPages] = useState(INITIAL_MOCK_PAGES);
   const [orders, setOrders] = useState(INITIAL_MOCK_ORDERS);
   const [transactions, setTransactions] = useState([]);
@@ -190,34 +245,36 @@ export default function App() {
     setLoading(true);
 
     try {
-      /* 1. Fetch Subscription Packages */
-      const { data: dbPackages, error: pkgsErr } = await supabase
+      /* 1. Fetch Subscription Packages (defer setPackages until platform_settings mirror is also compared) */
+      const { data: rawDbPackages, error: pkgsErr } = await supabase
         .from('subscription_packages')
         .select('*')
         .order('display_order', { ascending: true });
 
-      if (!pkgsErr && dbPackages && dbPackages.length > 0) {
-        const hasLegacy = dbPackages.some(pkg => {
-          const feats = Array.isArray(pkg.features) ? pkg.features.join(' ') : '';
-          return (
-            feats.includes('Sub-Client Management') ||
-            feats.includes('Master Lead Audit') ||
-            feats.includes('Knowledge Library') ||
-            feats.includes('Knowledge Packs')
-          );
-        });
-
-        if (hasLegacy) {
-          await supabase.from('subscription_packages').upsert(INITIAL_DEFAULT_PACKAGES, { onConflict: 'id' });
-          setPackages(INITIAL_DEFAULT_PACKAGES);
-        } else {
-          setPackages(dbPackages);
-        }
-      } else if (!pkgsErr && (!dbPackages || dbPackages.length === 0)) {
+      let dbPackages = rawDbPackages;
+      if (!pkgsErr && (!dbPackages || dbPackages.length === 0)) {
         /* Auto-seed initial packages if subscription_packages table is empty */
         await supabase.from('subscription_packages').upsert(INITIAL_DEFAULT_PACKAGES, { onConflict: 'id' });
-        setPackages(INITIAL_DEFAULT_PACKAGES);
+        dbPackages = INITIAL_DEFAULT_PACKAGES;
       }
+
+      const enrichBasePackages = (arr, mMap = {}) =>
+        arr.map((p) => {
+          const m = mMap[p.id];
+          const feats = Array.isArray(p.features) ? p.features : (Array.isArray(m?.features) ? m.features : []);
+          const tId = String(p.id || 'free').toLowerCase();
+          return {
+            ...p,
+            features: feats,
+            pages_allowed: tId === 'agency' && Number(p.pages_allowed) >= 999 && (!m?.pages_allowed || Number(m?.pages_allowed) >= 999)
+              ? 25
+              : pickFiniteNum(p.pages_allowed, pickFiniteNum(m?.pages_allowed, DEFAULT_PAGES_LIMITS[tId] || 1)),
+            contact_limit: pickFiniteNum(p.contact_limit, pickFiniteNum(m?.contact_limit, parsePkgFeatureNum(feats, /contact/i, DEFAULT_CONTACT_LIMITS[tId] || 10))),
+            message_limit: pickFiniteNum(p.message_limit, pickFiniteNum(m?.message_limit, parsePkgFeatureNum(feats, /message credit|messages/i, DEFAULT_MESSAGE_LIMITS[tId] || 5000))),
+            token_limit: pickFiniteNum(p.token_limit, pickFiniteNum(m?.token_limit, parsePkgFeatureNum(feats, /ai token|bot ai/i, DEFAULT_TOKEN_LIMITS[tId] || 50000))),
+            post_limit: pickFiniteNum(p.post_limit, pickFiniteNum(m?.post_limit, parsePkgFeatureNum(feats, /auto-post|social auto/i, DEFAULT_POST_LIMITS[tId] || 5)))
+          };
+        });
 
       /* 2. Fetch user profiles */
       const { data: dbUsers, error: usersErr } = await supabase
@@ -287,21 +344,45 @@ export default function App() {
           try {
             const parsedPkgs = JSON.parse(mergedSettings.subscription_packages_config);
             if (Array.isArray(parsedPkgs) && parsedPkgs.length > 0) {
+              const mirrorMap = {};
+              parsedPkgs.forEach((m) => {
+                if (m?.id) mirrorMap[m.id] = m;
+              });
               const dbLatest = Array.isArray(dbPackages) && dbPackages.length > 0
                 ? Math.max(...dbPackages.map(r => new Date(r.updated_at || 0).getTime() || 0))
                 : 0;
-              if (pkgsErr || !dbPackages?.length || pkgMirrorUpdatedAt > dbLatest) {
-                setPackages(parsedPkgs);
+
+              let finalAdminPkgs = null;
+              if (pkgsErr || !dbPackages?.length || pkgMirrorUpdatedAt >= dbLatest) {
+                finalAdminPkgs = enrichBasePackages(parsedPkgs, mirrorMap);
+              } else {
+                finalAdminPkgs = enrichBasePackages(dbPackages, mirrorMap);
               }
+              setPackages(finalAdminPkgs);
+              try { localStorage.setItem('saas_admin_packages_cache', JSON.stringify(finalAdminPkgs)); } catch {}
             }
           } catch {
             /* ignore parse error */
           }
+        } else if (Array.isArray(dbPackages) && dbPackages.length > 0) {
+          const enriched = enrichBasePackages(dbPackages);
+          setPackages(enriched);
+          try { localStorage.setItem('saas_admin_packages_cache', JSON.stringify(enriched)); } catch {}
+        } else {
+          setPackages(prev => (prev.length > 0 ? prev : INITIAL_DEFAULT_PACKAGES));
         }
+      } else if (Array.isArray(dbPackages) && dbPackages.length > 0) {
+        const enriched = enrichBasePackages(dbPackages);
+        setPackages(enriched);
+        try { localStorage.setItem('saas_admin_packages_cache', JSON.stringify(enriched)); } catch {}
+      } else {
+        setPackages(prev => (prev.length > 0 ? prev : INITIAL_DEFAULT_PACKAGES));
       }
     } catch (err) {
       console.warn('Supabase fetch notice: using cached master data', err);
+      setPackages(prev => (prev.length > 0 ? prev : INITIAL_DEFAULT_PACKAGES));
     } finally {
+      setIsAdminDataLoaded(true);
       setLoading(false);
     }
   };
@@ -363,10 +444,19 @@ export default function App() {
   const handleUpdatePackage = async (updatedPackage) => {
     const existingPkg = packages.find(p => p.id === updatedPackage.id) || {};
     const nowIso = new Date().toISOString();
+    const tId = String(updatedPackage.id || 'free').toLowerCase();
+    const resolvedContactLimit = pickFiniteNum(updatedPackage.contact_limit, pickFiniteNum(existingPkg.contact_limit, DEFAULT_CONTACT_LIMITS[tId] || 10));
+    const resolvedMessageLimit = pickFiniteNum(updatedPackage.message_limit, pickFiniteNum(existingPkg.message_limit, DEFAULT_MESSAGE_LIMITS[tId] || 5000));
+    const resolvedTokenLimit = pickFiniteNum(updatedPackage.token_limit, pickFiniteNum(existingPkg.token_limit, DEFAULT_TOKEN_LIMITS[tId] || 50000));
+    const resolvedPostLimit = pickFiniteNum(updatedPackage.post_limit, pickFiniteNum(existingPkg.post_limit, DEFAULT_POST_LIMITS[tId] || 5));
     const mergedPkg = {
       ...existingPkg,
       ...updatedPackage,
-      pages_allowed: Number(updatedPackage.pages_allowed) || 1,
+      pages_allowed: pickFiniteNum(updatedPackage.pages_allowed, pickFiniteNum(existingPkg.pages_allowed, DEFAULT_PAGES_LIMITS[tId] || 1)),
+      contact_limit: resolvedContactLimit,
+      message_limit: resolvedMessageLimit,
+      token_limit: resolvedTokenLimit,
+      post_limit: resolvedPostLimit,
       features: Array.isArray(updatedPackage.features) ? updatedPackage.features : [],
       is_popular: Boolean(updatedPackage.is_popular),
       updated_at: nowIso
@@ -374,6 +464,7 @@ export default function App() {
 
     const nextPackages = packages.map(p => (p.id === updatedPackage.id ? mergedPkg : p));
     setPackages(nextPackages);
+    try { localStorage.setItem('saas_admin_packages_cache', JSON.stringify(nextPackages)); } catch {}
 
     if (isSupabaseConfigured()) {
       try {
@@ -413,7 +504,13 @@ export default function App() {
         if (pkgErr && settingsErr) {
           throw pkgErr;
         }
-        showToast(`Tier "${updatedPackage.name}" saved! Live landing page updated.`);
+        /* Propagate updated tier pages_allowed to existing non-custom users on this plan_tier */
+        await supabase
+          .from('user_profiles')
+          .update({ max_pages: mergedPkg.pages_allowed, updated_at: nowIso })
+          .eq('plan_tier', mergedPkg.id);
+        setUsers(prev => prev.map(u => (u.plan_tier === mergedPkg.id ? { ...u, max_pages: mergedPkg.pages_allowed } : u)));
+        showToast(`Tier "${updatedPackage.name}" saved! Live landing page & active user limits updated.`);
       } catch (err) {
         console.error('Failed to update package in Supabase:', err);
         showToast('Failed to save package to Supabase: ' + (err.message || 'Check database permissions'), 'info');
@@ -425,8 +522,11 @@ export default function App() {
 
   /* Action: Update User Subscription Plan */
   const handleUpdateUserPlan = async (userId, newPlan, newMaxPages) => {
-    const defaultQuotas = { free: 1, starter: 3, business: 10, agency: 9999 };
-    const resolvedMaxPages = newMaxPages !== undefined ? Number(newMaxPages) : (defaultQuotas[newPlan] || 1);
+    const matchedPkg = packages.find((p) => String(p.id || '').toLowerCase() === String(newPlan || '').toLowerCase());
+    const defaultQuotas = { free: 1, starter: 3, business: 10, agency: 25 };
+    const resolvedMaxPages = newMaxPages !== undefined
+      ? Number(newMaxPages)
+      : (Number(matchedPkg?.pages_allowed) || defaultQuotas[newPlan] || 1);
 
     setUsers(prev =>
       prev.map(u => (u.id === userId ? { ...u, plan_tier: newPlan, max_pages: resolvedMaxPages } : u))
@@ -436,10 +536,10 @@ export default function App() {
       try {
         await supabase
           .from('user_profiles')
-          .update({ 
-            plan_tier: newPlan, 
-            max_pages: resolvedMaxPages, 
-            updated_at: new Date().toISOString() 
+          .update({
+            plan_tier: newPlan,
+            max_pages: resolvedMaxPages,
+            updated_at: new Date().toISOString()
           })
           .eq('id', userId);
         showToast(`User plan updated to ${newPlan.toUpperCase()} (${resolvedMaxPages >= 999 ? 'Unlimited' : resolvedMaxPages} pages max)`);
@@ -611,14 +711,36 @@ export default function App() {
       )
     );
 
-    const planMeta = extractPlanFromTransaction(txn);
+    const oidUpper = String(txn?.order_id || '').toUpperCase();
+    const notesStr = String(txn?.notes || '');
+    const isTopupTxn = oidUpper.startsWith('TOPUP-') || /TOKEN[_\s]TOPUP|Tokens:/i.test(notesStr);
+    const isCustomPlanTxn = oidUpper.startsWith('CUSTOM-') || /\[CUSTOM_PLAN\]/i.test(notesStr);
+    let customTxnCfg = null;
+    if (isCustomPlanTxn) {
+      const m = notesStr.match(/\[CUSTOM_PLAN\]\s*(\{[^|]+\})/);
+      if (m) {
+        try {
+          customTxnCfg = JSON.parse(m[1]);
+        } catch {
+          customTxnCfg = null;
+        }
+      }
+    }
+    const topupMatch = notesStr.match(/Tokens\s*:\s*([0-9]+)/i);
+    const topupTokens = topupMatch ? Number(topupMatch[1]) : 0;
+
+    const planMeta = isCustomPlanTxn && customTxnCfg
+      ? { planId: 'custom', planName: `Custom Plan (${customTxnCfg.pages || 5} Pages)`, maxPages: Number(customTxnCfg.pages) || 5 }
+      : extractPlanFromTransaction(txn);
     const isApproved = nextStatus === 'CONFIRMED' || nextStatus === 'CONFIRMED_DELIVERED' || nextStatus === 'PAID';
     const isRejectedOrPending = nextStatus === 'REJECTED' || nextStatus === 'REFUNDED' || nextStatus === 'PENDING';
+    const isYearlyTxn = /yearly/i.test(notesStr);
+    const durationDays = isYearlyTxn ? 365 : 30;
 
     /* 3. Update local users CRM state */
-    if (txn.user_id) {
+    if (txn.user_id && !isTopupTxn) {
       const now = new Date();
-      const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
       setUsers(prev =>
         prev.map(u => {
           if (u.id !== txn.user_id) return u;
@@ -644,7 +766,7 @@ export default function App() {
       );
     }
 
-    /* 4. Sync all 3 tables (payment_transactions, orders, user_profiles) in Supabase */
+    /* 4. Sync all 3 tables (payment_transactions, orders, user_profiles / quota_usage) in Supabase */
     if (isSupabaseConfigured()) {
       try {
         await supabase
@@ -660,37 +782,89 @@ export default function App() {
         }
 
         if (txn.user_id) {
-          const now = new Date();
-          const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-          if (isApproved) {
-            await supabase
-              .from('user_profiles')
-              .update({
-                plan_tier: planMeta.planId,
-                max_pages: planMeta.maxPages,
-                status: 'active',
-                subscription_started_at: now.toISOString(),
-                subscription_expires_at: expires.toISOString(),
-                notes: `Verified ${planMeta.planName} | TrxID: ${txn.transaction_id}`,
-                updated_at: now.toISOString()
-              })
-              .eq('id', txn.user_id);
-          } else if (isRejectedOrPending) {
-            await supabase
-              .from('user_profiles')
-              .update({
-                plan_tier: 'free',
-                max_pages: 1,
-                notes: `Payment Status: ${statusOpt.label} | TrxID: ${txn.transaction_id}`,
-                updated_at: now.toISOString()
-              })
-              .eq('id', txn.user_id);
+          if (isTopupTxn && isApproved && topupTokens > 0) {
+            const targetUser = users.find(u => u.id === txn.user_id);
+            const tierKey = String(targetUser?.plan_tier || 'free').toLowerCase();
+            const tierDefaults = { free: 50000, starter: 500000, business: 2500000, agency: 10000000 };
+            const settingKey = `quota_usage_${txn.user_id}`;
+            let existingQuota = { messagesUsed: 0, tokensUsed: 0, postsUsed: 0, contactsUsed: 0 };
+            try {
+              const { data: qRow } = await supabase
+                .from('platform_settings')
+                .select('setting_value')
+                .eq('setting_key', settingKey)
+                .maybeSingle();
+              if (qRow?.setting_value) {
+                existingQuota = { ...existingQuota, ...JSON.parse(qRow.setting_value) };
+              }
+            } catch {
+              /* use default */
+            }
+            const currentLimit = Number(existingQuota.customTokenLimit) || tierDefaults[tierKey] || 50000;
+            const nextLimit = currentLimit + topupTokens;
+            const updatedQuota = {
+              ...existingQuota,
+              customTokenLimit: nextLimit,
+              updatedAt: new Date().toISOString()
+            };
+            const serialized = JSON.stringify(updatedQuota);
+            await handleSaveSettings({ [settingKey]: serialized });
+          } else if (!isTopupTxn) {
+            const now = new Date();
+            const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+            if (isApproved) {
+              await supabase
+                .from('user_profiles')
+                .update({
+                  plan_tier: planMeta.planId,
+                  max_pages: planMeta.maxPages,
+                  status: 'active',
+                  subscription_started_at: now.toISOString(),
+                  subscription_expires_at: expires.toISOString(),
+                  notes: `Verified ${planMeta.planName} | TrxID: ${txn.transaction_id}`,
+                  updated_at: now.toISOString()
+                })
+                .eq('id', txn.user_id);
+
+              if (isCustomPlanTxn && customTxnCfg) {
+                await handleSaveSettings({
+                  [`quota_usage_${txn.user_id}`]: JSON.stringify({
+                    messagesUsed: 0,
+                    tokensUsed: 0,
+                    postsUsed: 0,
+                    contactsUsed: 0,
+                    customTokenLimit: Number(customTxnCfg.tokens) || 500000,
+                    customMessageLimit: Number(customTxnCfg.messages) || 50000,
+                    customPostLimit: Number(customTxnCfg.posts) || 20,
+                    customContactLimit: Number(customTxnCfg.contacts) || 2500,
+                    nextResetAt: expires.toISOString(),
+                    updatedAt: now.toISOString()
+                  }),
+                  [`user_permissions_${txn.user_id}`]: JSON.stringify({
+                    menus: ['overview', 'social-media', 'auto-post', 'api-integrations', 'ai-config', 'orders', 'simulator', 'profile'],
+                    features: customTxnCfg.features || {}
+                  })
+                });
+              }
+            } else if (isRejectedOrPending) {
+              await supabase
+                .from('user_profiles')
+                .update({
+                  plan_tier: 'free',
+                  max_pages: 1,
+                  notes: `Payment Status: ${statusOpt.label} | TrxID: ${txn.transaction_id}`,
+                  updated_at: now.toISOString()
+                })
+                .eq('id', txn.user_id);
+            }
           }
         }
 
         showToast(
           isApproved
-            ? `Payment verified (${statusOpt.orderLabel}) & ${planMeta.planName} activated for user!`
+            ? isTopupTxn
+              ? `Token Top-Up verified & +${topupTokens.toLocaleString()} AI tokens credited!`
+              : `Payment verified (${statusOpt.orderLabel}) & ${planMeta.planName} activated for user!`
             : `Transaction & Global Order status updated to "${statusOpt.orderLabel}"`
         );
       } catch (err) {
@@ -807,8 +981,8 @@ export default function App() {
         showToast(
           targetPageId === 'ALL'
             ? (syncKnowledge
-                ? 'Master AI Prompt & Knowledge synced across all connected pages!'
-                : 'Master AI Prompt Template synced across all pages (client knowledge files preserved)!')
+              ? 'Master AI Prompt & Knowledge synced across all connected pages!'
+              : 'Master AI Prompt Template synced across all pages (client knowledge files preserved)!')
             : 'Selected business page AI Prompt & Knowledge updated!'
         );
       } catch (err) {
@@ -940,6 +1114,7 @@ export default function App() {
               <UsersManager
                 users={users}
                 pages={pages}
+                packages={packages}
                 settings={settings}
                 onSaveSettings={handleSaveSettings}
                 onUpdateUserPlan={handleUpdateUserPlan}
@@ -952,8 +1127,11 @@ export default function App() {
             {activeTab === 'packages' && (
               <PackagesManager
                 packages={packages}
+                isLoading={!isAdminDataLoaded}
                 users={users}
+                settings={settings}
                 onUpdatePackage={handleUpdatePackage}
+                onSaveSettings={handleSaveSettings}
               />
             )}
 
@@ -1043,6 +1221,7 @@ export default function App() {
         onAuthSuccess={(profile) => {
           setAdminUser(profile);
           setIsAuthModalOpen(false);
+          fetchData();
           showToast(`Logged in as Super Admin: ${profile.email}`);
         }}
       />
