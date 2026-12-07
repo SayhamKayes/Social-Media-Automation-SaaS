@@ -19,6 +19,7 @@ export default function TestChatSimulator({
   pages = [],
   selectedPage = null,
   userProfile = null,
+  livePackages = null,
   onUpgradePlan
 }) {
   const userId = userProfile?.id || 'default';
@@ -126,7 +127,7 @@ export default function TestChatSimulator({
       });
   }, [activePage?.page_id, userId]);
 
-  const effectiveQuota = getEffectiveUserQuota(userProfile, usage);
+  const effectiveQuota = getEffectiveUserQuota(userProfile, usage, livePackages);
   const resetDateFormatted = effectiveQuota.nextResetDate.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -288,8 +289,10 @@ export default function TestChatSimulator({
       return;
     }
 
-    /* 2. Hybrid AI Fallback (Uses user's BYOK key first, else Platform key if tier allows) */
-    const effectiveKey = activeByok || platformGeminiKey;
+    /* 2. Hybrid AI Fallback (Free & Starter strictly use user BYOK key only; higher tiers use BYOK or Platform Master key) */
+    const simTier = String(userProfile?.plan_tier || 'free').toLowerCase();
+    const isFreeOrStarterTier = simTier === 'free' || simTier === 'starter';
+    const effectiveKey = activeByok || (isFreeOrStarterTier ? '' : platformGeminiKey);
     const compiledSystemInstruction = resolveDynamicSystemPrompt(
       activePage?.system_prompt || masterSystemPrompt,
       activePage || { page_name: brandName },

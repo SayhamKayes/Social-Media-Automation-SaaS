@@ -13,7 +13,8 @@ import {
   Trash2,
   Plus,
   X,
-  Bot
+  Bot,
+  Lock
 } from 'lucide-react';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 
@@ -37,10 +38,15 @@ export const detectOrderChannel = (ord) => {
 export default function OrdersManager({ 
   orders = [], 
   pages = [],
+  userProfile = null,
+  userPermissions = null,
   onAddOrder,
   onUpdateOrderStatus,
   onDeleteOrder 
 }) {
+  const rawPlanTier = String(userProfile?.plan_tier || 'free').toLowerCase();
+  const canUseIgOrders = userPermissions?.features ? Boolean(userPermissions.features.allow_instagram) : ['starter', 'business', 'agency'].includes(rawPlanTier);
+  const canUseWaOrders = userPermissions?.features ? Boolean(userPermissions.features.allow_whatsapp) : ['business', 'agency'].includes(rawPlanTier);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedChannel, setSelectedChannel] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -254,6 +260,7 @@ export default function OrdersManager({
         >
           <Instagram className="w-3.5 h-3.5 text-pink-300" />
           <span>Instagram Orders ({igCount})</span>
+          {!canUseIgOrders && <Lock className="w-3 h-3 text-amber-400" />}
         </button>
 
         <button
@@ -266,6 +273,7 @@ export default function OrdersManager({
         >
           <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
           <span>WhatsApp Orders ({waCount})</span>
+          {!canUseWaOrders && <Lock className="w-3 h-3 text-amber-400" />}
         </button>
       </div>
 
