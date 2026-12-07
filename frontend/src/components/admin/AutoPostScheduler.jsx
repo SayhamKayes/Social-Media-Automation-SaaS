@@ -22,11 +22,12 @@ import {
   LogOut,
   ExternalLink,
   ChevronDown,
-  Check
+  Check,
+  Lock
 } from 'lucide-react';
 import { getPagePlatform } from './SocialMediaManager';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
-import { getPlanQuotaConfig, getLocalQuotaUsage, incrementQuotaUsage } from '../../lib/knowledgeLibrary';
+import { getEffectiveUserQuota, getLocalQuotaUsage, fetchSupabaseQuotaUsage, incrementQuotaUsage } from '../../lib/knowledgeLibrary';
 import {
   getSavedGoogleSession,
   saveGoogleSession,
@@ -53,9 +54,13 @@ const extractGoogleId = (urlOrId = '') => {
   return trimmed;
 };
 
-export default function AutoPostScheduler({ pages = [], userProfile = null }) {
+export default function AutoPostScheduler({ pages = [], userProfile = null, livePackages = null, userPermissions = null, onUpgradePlan }) {
   const [activeSubTab, setActiveSubTab] = useState('composer'); /* 'composer' | 'sheet_drive_setup' */
   const fileInputRef = useRef(null);
+  const rawPlanTier = String(userProfile?.plan_tier || 'free').toLowerCase();
+  const canUseDriveSync = userPermissions?.features ? Boolean(userPermissions.features.allow_drive_sync) : ['starter', 'business', 'agency'].includes(rawPlanTier);
+  const canUseIgPost = userPermissions?.features ? Boolean(userPermissions.features.allow_instagram) : ['starter', 'business', 'agency'].includes(rawPlanTier);
+  const canUseLiPost = userPermissions?.features ? Boolean(userPermissions.features.allow_linkedin) : ['business', 'agency'].includes(rawPlanTier);
 
   /* Master Auto-Post Webhook inherited dynamically from Admin Panel (platform_settings) */
   const [masterAutoPostWebhook, setMasterAutoPostWebhook] = useState(
@@ -468,11 +473,11 @@ export default function AutoPostScheduler({ pages = [], userProfile = null }) {
     setErrorMsg('');
     setToastMsg('');
 
-    const quotaConfig = getPlanQuotaConfig(userProfile?.plan_tier || 'free');
-    const usage = getLocalQuotaUsage(userProfile?.id || 'default');
-    if (quotaConfig.postLimit < 9999 && usage.postsUsed >= quotaConfig.postLimit) {
+    const usage = await fetchSupabaseQuotaUsage(userProfile?.id || 'default');
+    const effQuota = getEffectiveUserQuota(userProfile, usage, livePackages);
+    if (effQuota.postLimit < 9999 && usage.postsUsed >= effQuota.postLimit) {
       setErrorMsg(
-        `Monthly Auto-Post Limit Reached (${usage.postsUsed}/${quotaConfig.postLimit} posts used on ${quotaConfig.name}). Please upgrade your subscription package to schedule more posts.`
+        `Monthly Auto-Post Limit Reached (${usage.postsUsed}/${effQuota.postLimit} posts used on ${effQuota.planName}). Please upgrade your subscription package to schedule more posts.`
       );
       return;
     }
@@ -659,15 +664,26 @@ export default function AutoPostScheduler({ pages = [], userProfile = null }) {
                     onChange={handleLocalFileSelect}
                     className="hidden"
                   />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingToDrive}
-                    className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-sm"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingToDrive ? 'Uploading...' : 'Upload'}</span>
-                  </button>
+                  {canUseDriveSync ? (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploadingToDrive}
+                      className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-sm"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingToDrive ? 'Uploading...' : 'Upload'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onUpgradePlan && onUpgradePlan()}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold transition"
+                    >
+                      <Lock className="w-3 h-3" />
+                      <span>Starter+ Required (Drive Sync)</span>
+                    </button>
+                  )}
                 </div>
 
                 {uploadedFilePreview && (
@@ -752,33 +768,53 @@ export default function AutoPostScheduler({ pages = [], userProfile = null }) {
                 {platformDropdownOpen && (
                   <div className="absolute z-30 mt-1.5 w-full rounded-xl bg-slate-950 border border-slate-700 shadow-2xl overflow-hidden divide-y divide-slate-800/80">
                     {[
-                      { id: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-400', count: fbConnected.length },
-                      { id: 'instagram', label: 'Instagram', icon: Instagram, color: 'text-pink-400', count: igConnected.length },
-                      { id: 'linkedin', label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400', count: liConnected.length }
+                      { id: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-400', count: fbConnected.length, locked: false },
+                      { id: 'instagram', label: 'Instagram', icon: Instagram, color: 'text-pink-400', count: igConnected.length, locked: !canUseIgPost, reqTier: 'Starter+' },
+                      { id: 'linkedin', label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400', count: liConnected.length, locked: !canUseLiPost, reqTier: 'Business+' }
                     ].map((plat) => {
                       const Icon = plat.icon;
-                      const active = selectedPlatforms.includes(plat.id);
+                      const active = !plat.locked && selectedPlatforms.includes(plat.id);
                       return (
                         <button
                           key={plat.id}
                           type="button"
-                          onClick={() => togglePlatform(plat.id)}
+                          onClick={() => {
+                            if (plat.locked) {
+                              setPlatformDropdownOpen(false);
+                              if (onUpgradePlan) onUpgradePlan();
+                              return;
+                            }
+                            togglePlatform(plat.id);
+                          }}
                           className={`w-full px-3.5 py-2.5 text-xs flex items-center justify-between transition ${
-                            active ? 'bg-indigo-600/15 text-white' : 'text-slate-300 hover:bg-slate-900'
+                            plat.locked
+                              ? 'opacity-70 text-slate-400 hover:bg-slate-900'
+                              : active
+                                ? 'bg-indigo-600/15 text-white'
+                                : 'text-slate-300 hover:bg-slate-900'
                           }`}
                         >
                           <div className="flex items-center space-x-2.5">
                             <Icon className={`w-4 h-4 ${plat.color}`} />
                             <span className="font-bold">{plat.label}</span>
                             <span className="text-[10px] text-slate-500">
-                              ({plat.count > 0 ? `${plat.count} connected` : 'not connected'})
+                              {plat.locked
+                                ? `(Requires ${plat.reqTier})`
+                                : `(${plat.count > 0 ? `${plat.count} connected` : 'not connected'})`}
                             </span>
                           </div>
-                          <div className={`w-4 h-4 rounded flex items-center justify-center border ${
-                            active ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {active && <Check className="w-3 h-3" />}
-                          </div>
+                          {plat.locked ? (
+                            <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-bold">
+                              <Lock className="w-2.5 h-2.5" />
+                              <span>Locked</span>
+                            </span>
+                          ) : (
+                            <div className={`w-4 h-4 rounded flex items-center justify-center border ${
+                              active ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-slate-700 bg-slate-900'
+                            }`}>
+                              {active && <Check className="w-3 h-3" />}
+                            </div>
+                          )}
                         </button>
                       );
                     })}

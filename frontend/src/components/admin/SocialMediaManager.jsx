@@ -52,6 +52,8 @@ export const getCleanVerifyToken = (rawToken) => {
 export default function SocialMediaManager({ 
   pages = [], 
   userProfile = null,
+  livePackages = null,
+  userPermissions = null,
   onSavePage, 
   onDeletePage,
   onUpgradePlan
@@ -84,11 +86,30 @@ export default function SocialMediaManager({
   const [verifyToken, setVerifyToken] = useState('socialsaas_secret');
 
   /* Quota and Expiry Calculations */
-  const maxPages = Number(userProfile?.max_pages) || 1;
-  const isUnlimited = maxPages >= 999 || (userProfile?.plan_tier || '').toLowerCase() === 'agency';
-  const planTier = (userProfile?.plan_tier || 'free').toUpperCase();
+  const rawPlanTier = (userProfile?.plan_tier || 'free').toLowerCase();
+  const matchedTierPkg = Array.isArray(livePackages)
+    ? livePackages.find((p) => String(p.id || '').toLowerCase() === rawPlanTier)
+    : null;
+  const maxPages = Number(userProfile?.max_pages) || Number(matchedTierPkg?.pages_allowed) || (rawPlanTier === 'agency' ? 25 : rawPlanTier === 'business' ? 10 : rawPlanTier === 'starter' ? 3 : 1);
+  const isUnlimited = maxPages >= 999;
+  const planTier = rawPlanTier.toUpperCase();
   const currentCount = pages.length;
   const isQuotaReached = !isUnlimited && currentCount >= maxPages;
+
+  /* Platform Feature Gating (Tier + Admin Checkbox Overrides) */
+  const platformAllowedMap = {
+    facebook: true,
+    instagram: userPermissions?.features ? Boolean(userPermissions.features.allow_instagram) : ['starter', 'business', 'agency'].includes(rawPlanTier),
+    whatsapp: userPermissions?.features ? Boolean(userPermissions.features.allow_whatsapp) : ['business', 'agency'].includes(rawPlanTier),
+    linkedin: userPermissions?.features ? Boolean(userPermissions.features.allow_linkedin) : ['business', 'agency'].includes(rawPlanTier)
+  };
+  const platformRequiredTier = {
+    facebook: 'Free Trial',
+    instagram: 'Starter Growth',
+    whatsapp: 'Business Pro',
+    linkedin: 'Business Pro'
+  };
+  const isCurrentPlatformLocked = !platformAllowedMap[selectedPlatform];
 
   /* Account Status Checks */
   const isUserSuspended = userProfile?.status === 'suspended';
@@ -218,6 +239,11 @@ export default function SocialMediaManager({
     }
     if (isSubscriptionExpired) {
       setErrorMsg('Subscription Expired: Your 30-Day billing cycle has ended. Please renew to connect social channels.');
+      setShowUpgradeModal(true);
+      return;
+    }
+    if (isCurrentPlatformLocked) {
+      setErrorMsg(`${currentPlatformMeta.name} requires ${platformRequiredTier[selectedPlatform]} or higher. Please upgrade your plan to unlock this platform.`);
       setShowUpgradeModal(true);
       return;
     }
@@ -396,13 +422,18 @@ export default function SocialMediaManager({
             className={`inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl text-xs font-bold transition shadow-lg ${
               showAddForm
                 ? 'bg-slate-800 text-slate-300 hover:text-white'
-                : isQuotaReached
+                : (isQuotaReached || isCurrentPlatformLocked)
                   ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30'
                   : `${currentPlatformMeta.btnBg} text-white`
             }`}
           >
             {showAddForm ? (
               <span>Cancel</span>
+            ) : isCurrentPlatformLocked ? (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Unlock {currentPlatformMeta.name} ({platformRequiredTier[selectedPlatform]})</span>
+              </>
             ) : isQuotaReached ? (
               <>
                 <Lock className="w-4 h-4" />
@@ -515,6 +546,7 @@ export default function SocialMediaManager({
         {platforms.map((p) => {
           const Icon = p.icon;
           const isSelected = selectedPlatform === p.id;
+          const isLocked = !platformAllowedMap[p.id];
           return (
             <button
               key={p.id}
@@ -526,20 +558,27 @@ export default function SocialMediaManager({
                 isSelected
                   ? `bg-slate-900 ${p.borderActive} shadow-md`
                   : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
-              }`}
+              } ${isLocked ? 'opacity-75' : ''}`}
             >
               <div className="flex items-center space-x-2.5">
                 <div className={`w-8 h-8 rounded-lg ${p.bg} flex items-center justify-center shrink-0`}>
                   <Icon className={`w-4 h-4 ${p.color}`} />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-white leading-tight">{p.name}</p>
+                  <p className="text-xs font-bold text-white leading-tight flex items-center space-x-1">
+                    <span>{p.name}</span>
+                    {isLocked && <Lock className="w-3 h-3 text-amber-400" />}
+                  </p>
                   <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-                    {p.count} Connected
+                    {isLocked ? `${platformRequiredTier[p.id]}+` : `${p.count} Connected`}
                   </p>
                 </div>
               </div>
-              {p.count > 0 ? (
+              {isLocked ? (
+                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-bold uppercase shrink-0">
+                  Locked
+                </span>
+              ) : p.count > 0 ? (
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400 shrink-0" title="Connected & Active" />
               ) : isSelected ? (
                 <span className="w-2 h-2 rounded-full bg-indigo-400 shrink-0" />
@@ -548,6 +587,30 @@ export default function SocialMediaManager({
           );
         })}
       </div>
+
+      {/* Platform Tier Lock Banner */}
+      {isCurrentPlatformLocked && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-200">
+          <div className="flex items-start sm:items-center space-x-3">
+            <Lock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <p className="text-xs font-bold text-amber-300">
+                {currentPlatformMeta.name} Automation is Locked on {planTier} Plan
+              </p>
+              <p className="text-[11px] text-amber-200/80 mt-0.5">
+                Upgrade to <strong>{platformRequiredTier[selectedPlatform]}</strong> or higher to connect {currentPlatformMeta.name} channels and run {currentPlatformMeta.workflows}.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpgradePlan ? onUpgradePlan() : setShowUpgradeModal(true)}
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shrink-0 transition"
+          >
+            Upgrade to Unlock
+          </button>
+        </div>
+      )}
 
       {/* Feedback Messages */}
       {errorMsg && (

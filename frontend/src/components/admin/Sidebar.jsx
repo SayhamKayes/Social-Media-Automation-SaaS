@@ -11,7 +11,7 @@ import {
   LifeBuoy 
 } from 'lucide-react';
 
-export default function Sidebar({ activeTab, setActiveTab, ordersCount = 0 }) {
+export default function Sidebar({ activeTab, setActiveTab, ordersCount = 0, allowedMenus = null, userProfile = null }) {
   const navItems = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'social-media', label: 'Social Media', icon: Share2 },
@@ -21,7 +21,7 @@ export default function Sidebar({ activeTab, setActiveTab, ordersCount = 0 }) {
     { id: 'orders', label: 'Orders & Leads', icon: ShoppingBag, badge: ordersCount > 0 ? ordersCount : null },
     { id: 'simulator', label: 'Chat Simulator', icon: MessageSquareCode },
     { id: 'profile', label: 'Profile & Subscription', icon: UserCheck },
-  ];
+  ].filter((item) => !Array.isArray(allowedMenus) || allowedMenus.includes(item.id));
 
   return (
     <aside className="w-64 border-r border-slate-800 bg-slate-950 flex flex-col justify-between shrink-0 h-full select-none">

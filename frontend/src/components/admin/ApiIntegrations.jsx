@@ -13,12 +13,15 @@ import {
   Pencil,
   RotateCcw,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Lock
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 
-export default function ApiIntegrations({ pages = [], userProfile = null }) {
+export default function ApiIntegrations({ pages = [], userProfile = null, userPermissions = null, onUpgradePlan }) {
   const userId = userProfile?.id || '';
+  const rawPlanTier = String(userProfile?.plan_tier || 'free').toLowerCase();
+  const canUseCustomAppKeys = userPermissions?.features ? Boolean(userPermissions.features.allow_custom_api_keys) : rawPlanTier === 'agency';
   const [copiedField, setCopiedField] = useState(null);
   const [savedSuccess, setSavedSuccess] = useState('');
   
@@ -258,19 +261,31 @@ export default function ApiIntegrations({ pages = [], userProfile = null }) {
       <form onSubmit={handleSave} className="space-y-6">
         {/* Meta Platform API Credentials */}
         <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-white flex items-center space-x-2">
               <KeyRound className="w-4 h-4 text-blue-400" />
               <span>Custom Meta &amp; LinkedIn OAuth Credentials (Optional Override)</span>
             </h3>
-            <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 font-medium">
-              Optional Override
-            </span>
+            {canUseCustomAppKeys ? (
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
+                Unlocked (Custom Override)
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onUpgradePlan && onUpgradePlan()}
+                className="inline-flex items-center space-x-1 text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold hover:bg-amber-500/25 transition"
+              >
+                <Lock className="w-3 h-3" />
+                <span>Agency Tier Required (Click to Upgrade)</span>
+              </button>
+            )}
           </div>
           <p className="text-xs text-slate-400">
             Note: By default the platform master credentials handle webhooks. You can enter your custom Meta App ID, WhatsApp WABA ID, and LinkedIn OAuth Client ID/Secret below if you run dedicated custom apps.
           </p>
 
+          <fieldset disabled={!canUseCustomAppKeys} className={`space-y-4 ${!canUseCustomAppKeys ? 'opacity-50 pointer-events-none select-none' : ''}`}>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
@@ -339,6 +354,7 @@ export default function ApiIntegrations({ pages = [], userProfile = null }) {
               />
             </div>
           </div>
+          </fieldset>
         </div>
 
         {/* Gemini API Key */}
@@ -350,9 +366,15 @@ export default function ApiIntegrations({ pages = [], userProfile = null }) {
               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                 geminiApiKey.trim()
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                  : (rawPlanTier === 'free' || rawPlanTier === 'starter')
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                    : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
               }`}>
-                {geminiApiKey.trim() ? 'Using Custom Key' : 'Using Platform Master Default'}
+                {geminiApiKey.trim()
+                  ? 'Using Your BYOK Key'
+                  : (rawPlanTier === 'free' || rawPlanTier === 'starter')
+                    ? 'BYOK Key Required for AI on Free & Starter'
+                    : 'Using Platform Master Default'}
               </span>
             </div>
             <div className="flex items-center space-x-3">
@@ -377,7 +399,9 @@ export default function ApiIntegrations({ pages = [], userProfile = null }) {
             </div>
           </div>
           <p className="text-xs text-slate-400">
-            Optional: Enter your own Google AI Studio Gemini API Key to override the platform master key. If you remove/delete it, the platform master default key resumes automatically.
+            {(rawPlanTier === 'free' || rawPlanTier === 'starter')
+              ? 'Free Trial & Starter Growth packages require your own Google AI Studio Gemini API Key for AI fallback replies (Flow Mode remains free with 0 AI tokens). Upgrade to Business Pro or higher to include Platform Master AI.'
+              : 'Optional: Enter your own Google AI Studio Gemini API Key to override the platform master key. If you leave it empty, Platform Master AI runs automatically on your plan.'}
           </p>
           <input
             type="password"
