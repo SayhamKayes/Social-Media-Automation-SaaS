@@ -20,7 +20,12 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
-import { DEFAULT_PAYMENT_GATEWAYS, mergePaymentGateways } from '../../lib/landingContent';
+import {
+  DEFAULT_PAYMENT_GATEWAYS,
+  DEFAULT_PRICING_DISPLAY_CONFIG,
+  computePlanDisplayPrice,
+  mergePaymentGateways
+} from '../../lib/landingContent';
 
 import bkashLogo from '../../assets/bkash.png';
 import nagadLogo from '../../assets/nagad.png';
@@ -32,6 +37,7 @@ export default function SubscriptionCheckoutModal({
   plan,
   user,
   paymentGateways = null,
+  pricingDisplayConfig = DEFAULT_PRICING_DISPLAY_CONFIG,
   onClose,
   onPaymentSuccess
 }) {
@@ -129,9 +135,28 @@ export default function SubscriptionCheckoutModal({
     free: 1,
     starter: 3,
     business: 10,
-    agency: 9999
+    agency: 25
   };
+  const isTokenTopup = Boolean(plan.isTokenTopup);
+  const isCustomPlan = Boolean(plan.isCustomPlan || plan.id === 'custom');
+  const topupTokenCount = Number(plan.tokens) || 0;
   const targetMaxPages = Number(plan.pages_allowed) || Number(plan.pages) || planQuotas[plan.id] || 1;
+  const computedCheckout = computePlanDisplayPrice({
+    tier: plan,
+    billingCycle: plan.billingCycle || 'monthly',
+    currencyCode: plan.selectedCurrency || pricingDisplayConfig?.defaultCurrency || 'BDT',
+    pricingDisplayConfig: pricingDisplayConfig || DEFAULT_PRICING_DISPLAY_CONFIG
+  });
+  const displayCheckoutAmount = plan.formattedDisplayPrice || computedCheckout.formattedPrice;
+  const displayCheckoutPeriod = isTokenTopup ? (plan.displayPeriodLabel || 'One-Time Credit') : (plan.displayPeriodLabel || computedCheckout.periodLabel);
+  const numericCurrencyAmount = Number.isFinite(Number(plan.checkoutAmount))
+    ? Number(plan.checkoutAmount)
+    : computedCheckout.numericAmount;
+  const numericBdtAmount = Number.isFinite(Number(plan.checkoutBdtAmount))
+    ? Number(plan.checkoutBdtAmount)
+    : computedCheckout.numericBdtAmount;
+  const checkoutCurrencyCode = plan.selectedCurrency || computedCheckout.currencyCode || 'BDT';
+  const isYearlyPlan = !isTokenTopup && (plan.billingCycle || computedCheckout.billingCycle) === 'yearly';
 
   const currentMethodObj = activeMethodsList.find(m => m.id === selectedMethod) || activeMethodsList[0] || {
     id: 'bkash',
@@ -163,15 +188,17 @@ export default function SubscriptionCheckoutModal({
         ? `SSL-${Math.random().toString(36).substring(2, 9).toUpperCase()}`
         : trxId.trim().toUpperCase();
 
-      const numericAmount = Number(String(plan.price_bdt || plan.priceBDT || '0').replace(/[^0-9]/g, '')) || 0;
-
       const isInstantGateway = selectedMethod === 'sslcommerz';
       const initialTxnStatus = isInstantGateway ? 'CONFIRMED' : 'PENDING';
       const initialOrderStatus = isInstantGateway ? 'Confirmed' : 'Pending';
 
       /* 1. Record payment transaction and global order in Supabase */
       if (isSupabaseConfigured() && user) {
-        const subOrderId = `SUB-${plan.id.toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const subOrderId = isTokenTopup
+          ? `TOPUP-${Math.floor(1000 + Math.random() * 9000)}`
+          : isCustomPlan
+            ? `CUSTOM-${Math.floor(1000 + Math.random() * 9000)}`
+            : `SUB-${plan.id.toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
         await supabase
           .from('payment_transactions')
@@ -182,10 +209,14 @@ export default function SubscriptionCheckoutModal({
             customer_phone: phone.trim() || 'N/A',
             payment_method: selectedMethod.toUpperCase(),
             transaction_id: generatedTrxId,
-            amount: numericAmount,
-            currency: 'BDT',
+            amount: numericCurrencyAmount,
+            currency: checkoutCurrencyCode,
             status: initialTxnStatus,
-            notes: `Plan: ${plan.id} | ${plan.name} (${targetMaxPages >= 999 ? 'Unlimited' : targetMaxPages} Pages)`
+            notes: isTokenTopup
+              ? `[TOKEN_TOPUP] Tokens:${topupTokenCount} | ${plan.name}`
+              : isCustomPlan && plan.customConfig
+                ? `[CUSTOM_PLAN] ${JSON.stringify(plan.customConfig)} | (${isYearlyPlan ? 'Yearly' : 'Monthly'})`
+                : `Plan: ${plan.id} | ${plan.name} (${isYearlyPlan ? 'Yearly' : 'Monthly'}, ${targetMaxPages >= 999 ? 'Unlimited' : targetMaxPages} Pages)`
           });
 
         try {
@@ -197,45 +228,120 @@ export default function SubscriptionCheckoutModal({
               customer_name: fullName.trim() || user.email || 'Subscriber',
               phone_number: phone.trim() || user.email || 'N/A',
               email: email.trim() || user.email || null,
-              selected_package: `${plan.name} (${selectedMethod.toUpperCase()} Trx: ${generatedTrxId})`,
-              total_amount_bdt: numericAmount,
+              selected_package: isTokenTopup
+                ? `${plan.name} [${displayCheckoutAmount}] (${selectedMethod.toUpperCase()} Trx: ${generatedTrxId})`
+                : `${plan.name} [${isYearlyPlan ? 'Yearly' : 'Monthly'} ${displayCheckoutAmount}] (${selectedMethod.toUpperCase()} Trx: ${generatedTrxId})`,
+              total_amount_bdt: numericBdtAmount,
               order_status: initialOrderStatus,
-              customer_requirements: `PlanId:${plan.id} | SaaS Package Purchase via ${selectedMethod.toUpperCase()}`
+              customer_requirements: isTokenTopup
+                ? `TokenTopup:${topupTokenCount} | Currency:${checkoutCurrencyCode} via ${selectedMethod.toUpperCase()}`
+                : isCustomPlan
+                  ? `CustomPlan:${plan.customConfig?.pages || targetMaxPages}p | Billing:${isYearlyPlan ? 'yearly' : 'monthly'} | Currency:${checkoutCurrencyCode}`
+                  : `PlanId:${plan.id} | Billing:${isYearlyPlan ? 'yearly' : 'monthly'} | Currency:${checkoutCurrencyCode} | SaaS Package Purchase via ${selectedMethod.toUpperCase()}`
             });
         } catch (ordErr) {
           console.warn('Subscription order log notice:', ordErr);
         }
 
-        /* 2. Only auto-upgrade user profile if using instant SSLCommerz; MFS awaits manual Admin verification */
-        const now = new Date();
-        const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-        if (isInstantGateway) {
-          await supabase
-            .from('user_profiles')
-            .update({
-              plan_tier: plan.id,
-              max_pages: targetMaxPages,
-              status: 'active',
-              subscription_started_at: now.toISOString(),
-              subscription_expires_at: expires.toISOString(),
-              updated_at: now.toISOString()
-            })
-            .eq('id', user.id);
+        if (isTokenTopup) {
+          if (isInstantGateway && topupTokenCount > 0) {
+            const settingKey = `quota_usage_${user.id}`;
+            let existingQuota = { messagesUsed: 0, tokensUsed: 0, postsUsed: 0, contactsUsed: 0 };
+            try {
+              const { data: qRow } = await supabase
+                .from('platform_settings')
+                .select('setting_value')
+                .eq('setting_key', settingKey)
+                .maybeSingle();
+              if (qRow?.setting_value) {
+                existingQuota = { ...existingQuota, ...JSON.parse(qRow.setting_value) };
+              }
+            } catch {
+              /* fallback cleanly */
+            }
+            const baseLimit = Number(existingQuota.customTokenLimit) || 50000;
+            const nextQuota = {
+              ...existingQuota,
+              customTokenLimit: baseLimit + topupTokenCount,
+              updatedAt: new Date().toISOString()
+            };
+            const serialized = JSON.stringify(nextQuota);
+            localStorage.setItem(`saas_quota_usage_${user.id}`, serialized);
+            await supabase.from('platform_settings').upsert(
+              {
+                setting_key: settingKey,
+                setting_value: serialized,
+                updated_at: new Date().toISOString()
+              },
+              { onConflict: 'setting_key' }
+            );
+          }
         } else {
-          await supabase
-            .from('user_profiles')
-            .update({
-              notes: `Pending MFS Verification: ${plan.id} (${plan.name}) | TrxID: ${generatedTrxId}`,
-              updated_at: now.toISOString()
-            })
-            .eq('id', user.id);
+          /* 2. Only auto-upgrade user profile if using instant SSLCommerz; MFS awaits manual Admin verification */
+          const now = new Date();
+          const durationDays = isYearlyPlan ? 365 : 30;
+          const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+
+          if (isInstantGateway) {
+            await supabase
+              .from('user_profiles')
+              .update({
+                plan_tier: isCustomPlan ? 'custom' : plan.id,
+                max_pages: targetMaxPages,
+                status: 'active',
+                subscription_started_at: now.toISOString(),
+                subscription_expires_at: expires.toISOString(),
+                updated_at: now.toISOString()
+              })
+              .eq('id', user.id);
+
+            if (isCustomPlan && plan.customConfig) {
+              const cc = plan.customConfig;
+              const qKey = `quota_usage_${user.id}`;
+              const nextQuota = {
+                messagesUsed: 0,
+                tokensUsed: 0,
+                postsUsed: 0,
+                contactsUsed: 0,
+                customTokenLimit: Number(cc.tokens) || 500000,
+                customMessageLimit: Number(cc.messages) || 50000,
+                customPostLimit: Number(cc.posts) || 20,
+                customContactLimit: Number(cc.contacts) || 2500,
+                nextResetAt: expires.toISOString(),
+                updatedAt: now.toISOString()
+              };
+              const qSer = JSON.stringify(nextQuota);
+              localStorage.setItem(`saas_quota_usage_${user.id}`, qSer);
+              await supabase.from('platform_settings').upsert(
+                [
+                  { setting_key: qKey, setting_value: qSer, updated_at: now.toISOString() },
+                  {
+                    setting_key: `user_permissions_${user.id}`,
+                    setting_value: JSON.stringify({
+                      menus: ['overview', 'social-media', 'auto-post', 'api-integrations', 'ai-config', 'orders', 'simulator', 'profile'],
+                      features: cc.features || {}
+                    }),
+                    updated_at: now.toISOString()
+                  }
+                ],
+                { onConflict: 'setting_key' }
+              );
+            }
+          } else {
+            await supabase
+              .from('user_profiles')
+              .update({
+                notes: `Pending MFS Verification: ${plan.id} (${plan.name}, ${isYearlyPlan ? 'Yearly' : 'Monthly'}) | TrxID: ${generatedTrxId}`,
+                updated_at: now.toISOString()
+              })
+              .eq('id', user.id);
+          }
         }
       }
 
       setSuccessReceipt({
-        planName: plan.name,
-        amount: plan.price_bdt || plan.priceBDT || '৳0',
+        planName: isTokenTopup ? plan.name : `${plan.name} (${isYearlyPlan ? 'Yearly' : 'Monthly'})`,
+        amount: displayCheckoutAmount,
         method: selectedMethod.toUpperCase(),
         trxId: generatedTrxId,
         isPending: !isInstantGateway,
@@ -292,16 +398,20 @@ export default function SubscriptionCheckoutModal({
             <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/40 border border-indigo-500/30 flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-                  Selected Subscription Tier
+                  {isTokenTopup ? 'AI Token Credit Top-Up' : 'Selected Subscription Tier'}
                 </span>
                 <h4 className="text-base font-bold text-white mt-0.5">{plan.name}</h4>
                 <p className="text-xs text-slate-300">
-                  {targetMaxPages >= 999 ? 'Unlimited Connected Pages' : `Up to ${targetMaxPages} Connected Business Pages`}
+                  {isTokenTopup
+                    ? `Instant +${topupTokenCount.toLocaleString()} Bot AI Tokens added to your account`
+                    : (targetMaxPages >= 999 ? 'Unlimited Connected Pages' : `Up to ${targetMaxPages} Connected Business Pages`)}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-xl font-black text-white">{plan.price_bdt || plan.priceBDT || '৳0'}</p>
-                <p className="text-[11px] text-indigo-300 font-medium">{plan.period || '/ mo'}</p>
+                <p className="text-xl font-black text-white">{displayCheckoutAmount}</p>
+                <p className="text-[11px] text-indigo-300 font-medium">
+                  {displayCheckoutPeriod} {isYearlyPlan ? '• Yearly Plan' : ''}
+                </p>
               </div>
             </div>
 
