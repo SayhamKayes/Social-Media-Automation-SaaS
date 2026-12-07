@@ -366,10 +366,11 @@ export default function AutoPostScheduler({ pages = [], userProfile = null, live
         }
 
         if (!generatedDriveLink) {
-          const cleanName = encodeURIComponent(file.name.replace(/\s+/g, '_'));
-          generatedDriveLink = googleDriveFolderLink
-            ? `${googleDriveFolderLink.replace(/\/+$/, '')}/${cleanName}`
-            : `https://drive.google.com/drive/folders/${folderId || 'root'}/${cleanName}`;
+          setUploadedFilePreview('');
+          setErrorMsg(
+            'Google Drive upload failed: Connect your Google account above via "Connect Google Drive & Sheets" OR bind a valid Google Drive credential to the Upload node in n8n.'
+          );
+          return;
         }
 
         setMediaUrl(generatedDriveLink);
@@ -440,10 +441,14 @@ export default function AutoPostScheduler({ pages = [], userProfile = null, live
   const dispatchToN8n = async (postPayload) => {
     if (!masterAutoPostWebhook) return false;
     try {
+      const pickActive = (list) => list.find((p) => p.is_active !== false && Boolean(p.page_access_token)) || list[0];
+      const activeFb = pickActive(fbConnected);
+      const activeIg = pickActive(igConnected);
+      const activeLi = pickActive(liConnected);
       const credentials = {
-        facebook: fbConnected[0] ? { page_id: fbConnected[0].page_id, access_token: fbConnected[0].page_access_token } : null,
-        instagram: igConnected[0] ? { ig_user_id: igConnected[0].page_id, access_token: igConnected[0].page_access_token } : null,
-        linkedin: liConnected[0] ? { author_urn: liConnected[0].page_id, access_token: liConnected[0].page_access_token } : null
+        facebook: activeFb ? { page_id: activeFb.page_id, access_token: activeFb.page_access_token } : null,
+        instagram: activeIg ? { ig_user_id: activeIg.page_id, access_token: activeIg.page_access_token } : null,
+        linkedin: activeLi ? { author_urn: activeLi.page_id, access_token: activeLi.page_access_token } : null
       };
 
       await fetch(masterAutoPostWebhook, {
@@ -453,6 +458,7 @@ export default function AutoPostScheduler({ pages = [], userProfile = null, live
           action: 'publish_or_append_sheet',
           user_id: userProfile?.id || null,
           quota_already_counted: true,
+          publishMode: postPayload.publishMode || publishMode,
           ...postPayload,
           notification_email: userProfile?.email || '',
           google_sheet_link: googleSheetLink,
@@ -531,7 +537,7 @@ export default function AutoPostScheduler({ pages = [], userProfile = null, live
 
   const handleTriggerNow = async (post) => {
     setTriggeringId(post.id);
-    await dispatchToN8n(post);
+    await dispatchToN8n({ ...post, publishMode: 'now', status: 'Published' });
     const updated = posts.map(p => (p.id === post.id ? { ...p, status: 'Published' } : p));
     await persistPosts(updated);
     setTriggeringId(null);
