@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   User, 
   Mail, 
@@ -18,7 +18,9 @@ import {
   Layers, 
   Calendar,
   Sparkles,
-  Zap
+  Zap,
+  Globe,
+  ChevronDown
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { 
@@ -26,15 +28,24 @@ import {
   fetchSupabaseQuotaUsage, 
   getEffectiveUserQuota 
 } from '../../lib/knowledgeLibrary';
-import { DEFAULT_PACKAGES } from '../../lib/landingContent';
+import {
+  DEFAULT_PACKAGES,
+  DEFAULT_PRICING_DISPLAY_CONFIG,
+  DEFAULT_TOKEN_TOPUP_PACKS,
+  formatConvertedAmount,
+  computePlanDisplayPrice,
+  resolveTierContactLimit
+} from '../../lib/landingContent';
 
 export default function UserProfile({ 
   user, 
   userProfile, 
   pages = [],
   livePackages = null,
+  pricingDisplayConfig = DEFAULT_PRICING_DISPLAY_CONFIG,
   onUpdateSubscription,
   onOpenCheckout,
+  onOpenCustomPlan,
   onNavigateLandingPricing
 }) {
   const [showTenantId, setShowTenantId] = useState(false);
@@ -50,6 +61,41 @@ export default function UserProfile({
   /* Upgrade Modal State */
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [upgradeLoading, setUpgradeLoading] = useState(false);
+
+  const displayCfg = pricingDisplayConfig || DEFAULT_PRICING_DISPLAY_CONFIG;
+  const availableCurrencies = Array.isArray(displayCfg.currencies) && displayCfg.currencies.length > 0
+    ? displayCfg.currencies
+    : DEFAULT_PRICING_DISPLAY_CONFIG.currencies;
+  const [billingCycle, setBillingCycle] = useState(displayCfg.defaultBilling === 'yearly' ? 'yearly' : 'monthly');
+  const [selectedCurrency, setSelectedCurrency] = useState(displayCfg.defaultCurrency || 'BDT');
+  const [modalCurrencyOpen, setModalCurrencyOpen] = useState(false);
+  const modalCurrencyRef = useRef(null);
+  const [showTopupModal, setShowTopupModal] = useState(false);
+
+  useEffect(() => {
+    const handleOutsideCur = (ev) => {
+      if (modalCurrencyRef.current && !modalCurrencyRef.current.contains(ev.target)) {
+        setModalCurrencyOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideCur);
+    return () => document.removeEventListener('mousedown', handleOutsideCur);
+  }, []);
+
+  const currentCurrencyObj = availableCurrencies.find((c) => c.code === selectedCurrency) || availableCurrencies[0];
+  const tokenPacks = Array.isArray(displayCfg.tokenTopupPacks) && displayCfg.tokenTopupPacks.length > 0
+    ? displayCfg.tokenTopupPacks
+    : DEFAULT_TOKEN_TOPUP_PACKS;
+
+  useEffect(() => {
+    setBillingCycle(displayCfg.defaultBilling === 'yearly' ? 'yearly' : 'monthly');
+  }, [displayCfg.defaultBilling]);
+
+  useEffect(() => {
+    if (displayCfg.defaultCurrency && availableCurrencies.some((c) => c.code === displayCfg.defaultCurrency)) {
+      setSelectedCurrency(displayCfg.defaultCurrency);
+    }
+  }, [displayCfg.defaultCurrency]);
 
   const tenantId = user?.id || userProfile?.id || 'ten_usr_demo_7739';
   const maskedId = tenantId.slice(0, 8) + '••••••••••••••••••••' + tenantId.slice(-4);
@@ -73,7 +119,8 @@ export default function UserProfile({
     };
   }, [tenantId]);
 
-  const effectiveQuota = getEffectiveUserQuota(userProfile, usageState);
+  const activePackagesList = Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : DEFAULT_PACKAGES;
+  const effectiveQuota = getEffectiveUserQuota(userProfile, usageState, activePackagesList);
   const tokenPercent = Math.min(100, Math.round((effectiveQuota.tokensUsed / effectiveQuota.tokenLimit) * 100));
   const resetDateFormatted = effectiveQuota.nextResetDate.toLocaleDateString('en-US', {
     month: 'short',
@@ -82,8 +129,8 @@ export default function UserProfile({
   });
 
   const planTier = (userProfile?.plan_tier || 'free').toLowerCase();
-  const maxPages = Number(userProfile?.max_pages) || 1;
-  const isUnlimited = maxPages >= 999 || planTier === 'agency';
+  const maxPages = Number(userProfile?.max_pages) || (planTier === 'agency' ? 25 : 1);
+  const isUnlimited = maxPages >= 999;
   const currentPagesCount = pages.length;
   const quotaPercent = isUnlimited ? 15 : Math.min(100, Math.round((currentPagesCount / maxPages) * 100));
 
@@ -108,7 +155,6 @@ export default function UserProfile({
   const daysUsed = Math.min(30, Math.max(0, 30 - daysRemaining));
   const subscriptionProgressPercent = Math.min(100, Math.round((daysUsed / 30) * 100));
 
-  const activePackagesList = Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : DEFAULT_PACKAGES;
   const badgeColorMap = {
     free: 'text-slate-300 bg-slate-800 border-slate-700',
     starter: 'text-blue-300 bg-blue-500/20 border-blue-500/40',
@@ -125,12 +171,19 @@ export default function UserProfile({
     return acc;
   }, {});
 
-  const currentPlanInfo = planDisplayNames[planTier] || planDisplayNames.free || {
-    name: 'Free Trial',
-    price: '৳0 / 1 Month',
-    badge: '1 Month Trial',
-    color: badgeColorMap.free
-  };
+  const currentPlanInfo = planTier === 'custom'
+    ? {
+        name: 'Custom Plan',
+        price: 'Custom Quotas',
+        badge: 'Custom Build',
+        color: 'text-amber-300 bg-amber-500/20 border-amber-500/40'
+      }
+    : (planDisplayNames[planTier] || planDisplayNames.free || {
+        name: 'Free Trial',
+        price: '৳0 / 1 Month',
+        badge: '1 Month Trial',
+        color: badgeColorMap.free
+      });
 
   const handleCopyTenantId = () => {
     navigator.clipboard.writeText(tenantId);
@@ -196,15 +249,29 @@ export default function UserProfile({
     const msgFeat = feats.find(f => /message credit/i.test(f)) || '';
     const tokFeat = feats.find(f => /token/i.test(f)) || '';
     const postFeat = feats.find(f => /auto-post/i.test(f)) || '';
+    const tierContacts = resolveTierContactLimit(pkg);
+    const priceInfo = computePlanDisplayPrice({
+      tier: pkg,
+      billingCycle,
+      currencyCode: selectedCurrency,
+      pricingDisplayConfig: displayCfg
+    });
     return {
+      ...pkg,
       id: pkg.id,
       name: pkg.name,
       pages: Number(pkg.pages_allowed) || 1,
       pages_allowed: Number(pkg.pages_allowed) || 1,
+      contact_limit: tierContacts,
       price_bdt: pkg.price_bdt || '৳0',
-      priceBDT: `${pkg.price_bdt || '৳0'} ${pkg.period && pkg.id !== 'free' ? pkg.period : ''}`.trim(),
-      priceUSD: pkg.price_usd || '$0',
-      period: pkg.period || '/ mo',
+      priceBDT: `${priceInfo.formattedPrice} ${priceInfo.periodLabel}`.trim(),
+      period: priceInfo.periodLabel,
+      billingCycle: priceInfo.billingCycle,
+      selectedCurrency: priceInfo.currencyCode,
+      formattedDisplayPrice: priceInfo.formattedPrice,
+      displayPeriodLabel: priceInfo.periodLabel,
+      checkoutAmount: priceInfo.numericAmount,
+      checkoutBdtAmount: priceInfo.numericBdtAmount,
       messageCredit: msgFeat.replace(/^.*:\s*/, '') || 'Included',
       aiTokens: tokFeat.replace(/^.*:\s*/, '') || 'Included',
       autoPost: postFeat.replace(/^.*:\s*/, '') || 'Included',
@@ -317,7 +384,7 @@ export default function UserProfile({
             </div>
 
             {/* Price & Quota Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-slate-800">
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-[11px] text-slate-400 block">Plan Billing Rate</span>
                 <span className="text-sm font-black text-white mt-1 block">{currentPlanInfo.price}</span>
@@ -329,6 +396,14 @@ export default function UserProfile({
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+                <span className="text-[11px] text-slate-400 block">Unique Contacts Quota</span>
+                <span className={`text-sm font-black font-mono mt-1 block ${
+                  effectiveQuota.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'
+                }`}>
+                  {effectiveQuota.contactsUsed.toLocaleString()} / {effectiveQuota.contactLimit.toLocaleString()}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-[11px] text-slate-400 block">Remaining AI Tokens</span>
                 <span className={`text-sm font-black font-mono mt-1 block ${
                   effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'
@@ -336,7 +411,7 @@ export default function UserProfile({
                   {effectiveQuota.tokensRemaining.toLocaleString()} / {effectiveQuota.tokenLimit.toLocaleString()}
                 </span>
               </div>
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 col-span-2 sm:col-span-1">
                 <span className="text-[11px] text-slate-400 block">Next Token Reset</span>
                 <span className="text-sm font-black font-mono text-emerald-400 mt-1 block">
                   {resetDateFormatted}
@@ -351,9 +426,18 @@ export default function UserProfile({
                   <Sparkles className="w-3.5 h-3.5 text-purple-400" />
                   <span>Bot AI Token Usage</span>
                 </span>
-                <span className="font-mono text-slate-300">
-                  Used: <strong className="text-white">{effectiveQuota.tokensUsed.toLocaleString()}</strong> • Remaining: <strong className={effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'}>{effectiveQuota.tokensRemaining.toLocaleString()}</strong> (Resets on {resetDateFormatted})
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-slate-300">
+                    Used: <strong className="text-white">{effectiveQuota.tokensUsed.toLocaleString()}</strong> • Remaining: <strong className={effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'}>{effectiveQuota.tokensRemaining.toLocaleString()}</strong> (Resets on {resetDateFormatted})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTopupModal(true)}
+                    className="px-2.5 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/30 text-[11px] font-bold transition"
+                  >
+                    + Buy Extra AI Tokens
+                  </button>
+                </div>
               </div>
               <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
                 <div
@@ -614,10 +698,68 @@ export default function UserProfile({
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed">
-              Select the plan you wish to upgrade your account to. Connected pages quotas and advanced sales features unlock immediately upon selection:
+              Select the plan you wish to upgrade your account to. Connected pages, unique contacts, and advanced sales features unlock immediately upon selection:
             </p>
 
-            <div className="space-y-3">
+            {/* Modal Billing & Currency Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+              <div className="inline-flex items-center p-1 rounded-lg bg-slate-900 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('monthly')}
+                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${
+                    billingCycle === 'monthly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('yearly')}
+                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition flex items-center space-x-1.5 ${
+                    billingCycle === 'yearly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>Yearly</span>
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-extrabold">
+                    {displayCfg.yearlyDiscountPercent ?? 19}% Off
+                  </span>
+                </button>
+              </div>
+              <div ref={modalCurrencyRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setModalCurrencyOpen((prev) => !prev)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-indigo-500/50 text-xs font-bold text-white flex items-center space-x-2 transition"
+                >
+                  <Globe className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>{currentCurrencyObj.code} ({currentCurrencyObj.symbol})</span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${modalCurrencyOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {modalCurrencyOpen && (
+                  <div className="absolute right-0 mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1 z-50 space-y-0.5">
+                    {availableCurrencies.map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCurrency(c.code);
+                          setModalCurrencyOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
+                          c.code === selectedCurrency ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span>{c.code} ({c.symbol})</span>
+                        {c.code === selectedCurrency && <Check className="w-3 h-3" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
               {upgradeOptions.map((opt) => {
                 const isCurrent = planTier === opt.id;
                 return (
@@ -639,7 +781,7 @@ export default function UserProfile({
                         )}
                       </div>
                       <p className="text-xs text-indigo-400 font-semibold mt-0.5">
-                        {opt.pages >= 999 ? 'Unlimited Connected Accounts' : `Up to ${opt.pages} Connected Social Accounts`}
+                        {opt.pages >= 999 ? 'Unlimited Connected Accounts' : `Up to ${opt.pages} Connected Social Accounts`} • {opt.contact_limit.toLocaleString()} Unique Contacts
                       </p>
                       <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px]">
                         <span className="text-white font-bold">{opt.priceBDT}</span>
@@ -679,7 +821,19 @@ export default function UserProfile({
               })}
             </div>
 
-            <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+              {onOpenCustomPlan ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUpgradeModal(false);
+                    onOpenCustomPlan({ billingCycle, selectedCurrency });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-bold transition"
+                >
+                  Build Custom Plan (Custom Quotas &amp; Price)
+                </button>
+              ) : <span />}
               <button
                 type="button"
                 onClick={() => setShowUpgradeModal(false)}
@@ -687,6 +841,77 @@ export default function UserProfile({
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AI Token Top-Up Purchase Modal */}
+      {showTopupModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-purple-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <Sparkles className="w-5 h-5 text-purple-400" />
+                <div>
+                  <h3 className="text-base font-bold text-white">Purchase Extra Gemini AI Tokens</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Remaining Tokens: <strong className="text-purple-300">{effectiveQuota.tokensRemaining.toLocaleString()}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTopupModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {tokenPacks.map((pack) => {
+                const rate = Number(currentCurrencyObj?.bdtRate) || 1;
+                const converted = (Number(pack.price_bdt) || 0) / rate;
+                const formatted = formatConvertedAmount(converted, currentCurrencyObj);
+                return (
+                  <div
+                    key={pack.id}
+                    className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-purple-500/60 transition flex flex-col justify-between space-y-3"
+                  >
+                    <div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                        {pack.badge || 'Token Boost'}
+                      </span>
+                      <h4 className="text-sm font-bold text-white mt-2">{pack.name}</h4>
+                      <p className="text-xl font-black text-emerald-400 mt-1">{formatted}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTopupModal(false);
+                        if (onOpenCheckout) {
+                          onOpenCheckout({
+                            id: pack.id,
+                            name: `${pack.name} Add-On`,
+                            isTokenTopup: true,
+                            tokens: Number(pack.tokens) || 50000,
+                            price_bdt: `৳${pack.price_bdt}`,
+                            selectedCurrency: currentCurrencyObj.code,
+                            formattedDisplayPrice: formatted,
+                            displayPeriodLabel: 'One-Time Credit',
+                            checkoutAmount: currentCurrencyObj.decimals === 0 ? Math.round(converted) : Number(converted.toFixed(currentCurrencyObj.decimals)),
+                            checkoutBdtAmount: Number(pack.price_bdt) || 0
+                          });
+                        }
+                      }}
+                      className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-md shadow-purple-600/20"
+                    >
+                      Buy Now
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

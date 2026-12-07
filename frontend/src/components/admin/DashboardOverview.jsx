@@ -11,17 +11,42 @@ import {
   Sparkles,
   ShieldAlert,
   AlertCircle,
-  Clock
+  Clock,
+  X,
+  Plus
 } from 'lucide-react';
 import { 
   getLocalQuotaUsage, 
   fetchSupabaseQuotaUsage, 
   getEffectiveUserQuota 
 } from '../../lib/knowledgeLibrary';
+import {
+  DEFAULT_PRICING_DISPLAY_CONFIG,
+  DEFAULT_TOKEN_TOPUP_PACKS,
+  formatConvertedAmount
+} from '../../lib/landingContent';
 
-export default function DashboardOverview({ pages = [], orders = [], userProfile = null, onNavigate }) {
+export default function DashboardOverview({
+  pages = [],
+  orders = [],
+  userProfile = null,
+  livePackages = null,
+  pricingDisplayConfig = DEFAULT_PRICING_DISPLAY_CONFIG,
+  onOpenCheckout,
+  onNavigate
+}) {
   const userId = userProfile?.id || 'default';
   const [usageState, setUsageState] = useState(() => getLocalQuotaUsage(userId));
+  const [showTopupModal, setShowTopupModal] = useState(false);
+
+  const displayCfg = pricingDisplayConfig || DEFAULT_PRICING_DISPLAY_CONFIG;
+  const tokenPacks = Array.isArray(displayCfg.tokenTopupPacks) && displayCfg.tokenTopupPacks.length > 0
+    ? displayCfg.tokenTopupPacks
+    : DEFAULT_TOKEN_TOPUP_PACKS;
+  const availableCurrencies = Array.isArray(displayCfg.currencies) && displayCfg.currencies.length > 0
+    ? displayCfg.currencies
+    : DEFAULT_PRICING_DISPLAY_CONFIG.currencies;
+  const activeCurrencyObj = availableCurrencies.find((c) => c.code === displayCfg.defaultCurrency) || availableCurrencies[0];
 
   useEffect(() => {
     let isMounted = true;
@@ -40,10 +65,11 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
     };
   }, [userId]);
 
-  const effectiveQuota = getEffectiveUserQuota(userProfile, usageState);
+  const effectiveQuota = getEffectiveUserQuota(userProfile, usageState, livePackages);
   const msgPercent = Math.min(100, Math.round((effectiveQuota.messagesUsed / effectiveQuota.messageLimit) * 100));
   const tokenPercent = Math.min(100, Math.round((effectiveQuota.tokensUsed / effectiveQuota.tokenLimit) * 100));
   const postPercent = Math.min(100, Math.round((effectiveQuota.postsUsed / effectiveQuota.postLimit) * 100));
+  const contactPercent = Math.min(100, Math.round((effectiveQuota.contactsUsed / effectiveQuota.contactLimit) * 100));
   const resetDateFormatted = effectiveQuota.nextResetDate.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -227,10 +253,10 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
             </div>
           </div>
           <button
-            onClick={() => onNavigate('profile')}
+            onClick={() => setShowTopupModal(true)}
             className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shrink-0 transition shadow-lg shadow-rose-600/30 flex items-center justify-center space-x-1.5 self-start sm:self-auto"
           >
-            <span>Add Payment / Top-Up Tokens</span>
+            <span>Buy AI Token Top-Up</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -275,17 +301,52 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
               <span>Next Token Reset: {resetDateFormatted}</span>
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('profile')}
-            className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center space-x-1 self-start sm:self-auto"
-          >
-            <span>Increase Quota / Upgrade Plan</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowTopupModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/30 text-xs font-bold flex items-center space-x-1 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Buy AI Tokens</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('profile')}
+              className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center space-x-1"
+            >
+              <span>Increase Quota / Upgrade Plan</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Unique Active Contacts Meter */}
+          <div className={`p-3.5 rounded-xl bg-slate-950 border space-y-2 ${
+            effectiveQuota.isContactExhausted ? 'border-rose-500/50 bg-rose-950/10' : 'border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-400 font-semibold flex items-center space-x-1.5">
+                <span>Unique Contacts</span>
+                {effectiveQuota.isContactExhausted && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold uppercase border border-rose-500/30">
+                    Limit Reached
+                  </span>
+                )}
+              </span>
+              <span className={`font-mono font-bold ${effectiveQuota.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'}`}>
+                {effectiveQuota.contactsUsed.toLocaleString()} / {effectiveQuota.contactLimit.toLocaleString()}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${effectiveQuota.isContactExhausted ? 'bg-rose-500' : 'bg-cyan-500'}`}
+                style={{ width: `${Math.max(4, contactPercent)}%` }}
+              />
+            </div>
+          </div>
+
           {/* Message Credit Meter */}
           <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-xs">
@@ -299,10 +360,6 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
                 className="h-full bg-emerald-500 rounded-full transition-all"
                 style={{ width: `${Math.max(4, msgPercent)}%` }}
               />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
-              <span>Remaining: <strong className="text-emerald-300 font-mono">{effectiveQuota.messagesRemaining.toLocaleString()}</strong></span>
-              <span>Resets: {resetDateFormatted}</span>
             </div>
           </div>
 
@@ -329,15 +386,6 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
                 style={{ width: `${Math.max(4, tokenPercent)}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
-              <span>
-                Remaining:{' '}
-                <strong className={`font-mono ${effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'}`}>
-                  {effectiveQuota.tokensRemaining.toLocaleString()} Tokens
-                </strong>
-              </span>
-              <span>Resets: {resetDateFormatted}</span>
-            </div>
           </div>
 
           {/* Social Auto-Post Meter */}
@@ -353,15 +401,6 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
                 className="h-full bg-amber-500 rounded-full transition-all"
                 style={{ width: `${Math.max(4, postPercent)}%` }}
               />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
-              <span>
-                Remaining:{' '}
-                <strong className="text-amber-300 font-mono">
-                  {effectiveQuota.postLimit >= 9999 ? 'Unlimited' : effectiveQuota.postsRemaining.toLocaleString()}
-                </strong>
-              </span>
-              <span>Resets: {resetDateFormatted}</span>
             </div>
           </div>
         </div>
@@ -477,6 +516,79 @@ export default function DashboardOverview({ pages = [], orders = [], userProfile
           </button>
         </div>
       </div>
+
+      {/* Purchase Extra AI Tokens Modal */}
+      {showTopupModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-purple-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center space-x-2">
+                <Sparkles className="w-5 h-5 text-purple-400" />
+                <div>
+                  <h3 className="text-base font-bold text-white">Buy Gemini AI Token Top-Up Pack</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Current Balance: <strong className="text-purple-300">{effectiveQuota.tokensRemaining.toLocaleString()}</strong> tokens remaining
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTopupModal(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {tokenPacks.map((pack) => {
+                const rate = Number(activeCurrencyObj?.bdtRate) || 1;
+                const converted = (Number(pack.price_bdt) || 0) / rate;
+                const formatted = formatConvertedAmount(converted, activeCurrencyObj);
+                return (
+                  <div
+                    key={pack.id}
+                    className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-purple-500/60 transition flex flex-col justify-between space-y-3"
+                  >
+                    <div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                        {pack.badge || 'Token Boost'}
+                      </span>
+                      <h4 className="text-sm font-bold text-white mt-2">{pack.name}</h4>
+                      <p className="text-xl font-black text-emerald-400 mt-1">{formatted}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowTopupModal(false);
+                        if (onOpenCheckout) {
+                          onOpenCheckout({
+                            id: pack.id,
+                            name: `${pack.name} Add-On`,
+                            isTokenTopup: true,
+                            tokens: Number(pack.tokens) || 50000,
+                            price_bdt: `৳${pack.price_bdt}`,
+                            selectedCurrency: activeCurrencyObj.code,
+                            formattedDisplayPrice: formatted,
+                            displayPeriodLabel: 'One-Time Credit',
+                            checkoutAmount: activeCurrencyObj.decimals === 0 ? Math.round(converted) : Number(converted.toFixed(activeCurrencyObj.decimals)),
+                            checkoutBdtAmount: Number(pack.price_bdt) || 0
+                          });
+                        } else {
+                          onNavigate('profile');
+                        }
+                      }}
+                      className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-md shadow-purple-600/20"
+                    >
+                      Purchase Pack
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

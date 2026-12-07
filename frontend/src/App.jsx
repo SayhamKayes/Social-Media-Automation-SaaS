@@ -19,6 +19,7 @@ import OrdersManager from './components/admin/OrdersManager';
 import TestChatSimulator from './components/admin/TestChatSimulator';
 import UserProfile from './components/admin/UserProfile';
 import SubscriptionCheckoutModal from './components/checkout/SubscriptionCheckoutModal';
+import CustomPlanBuilderModal from './components/checkout/CustomPlanBuilderModal';
 
 import { supabase, isSupabaseConfigured } from './lib/supabaseClient';
 import { fetchSupabaseQuotaUsage } from './lib/knowledgeLibrary';
@@ -26,6 +27,10 @@ import {
   DEFAULT_LANDING_CONFIG,
   DEFAULT_PAYMENT_GATEWAYS,
   DEFAULT_PACKAGES,
+  DEFAULT_PRICING_DISPLAY_CONFIG,
+  getCachedPackages,
+  getCachedSiteConfig,
+  resolveUserPermissions,
   fetchLivePackages,
   fetchLiveSiteAndPaymentConfig
 } from './lib/landingContent';
@@ -43,6 +48,11 @@ export default function App() {
   const [selectedPlanForAuth, setSelectedPlanForAuth] = useState('free');
   const [checkoutPlan, setCheckoutPlan] = useState(null);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [isCustomBuilderOpen, setIsCustomBuilderOpen] = useState(false);
+  const [customBuilderContext, setCustomBuilderContext] = useState({
+    billingCycle: 'monthly',
+    selectedCurrency: 'BDT'
+  });
   const [user, setUser] = useState(null);
   const [userProfile, setUserProfile] = useState({
     plan_tier: 'free',
@@ -55,10 +65,15 @@ export default function App() {
   const [pages, setPages] = useState([]);
   const [orders, setOrders] = useState([]);
 
-  /* Global Admin-Controlled Live Config (Landing CMS, Packages & Payment Gateways) */
-  const [landingConfig, setLandingConfig] = useState(DEFAULT_LANDING_CONFIG);
-  const [paymentGateways, setPaymentGateways] = useState(DEFAULT_PAYMENT_GATEWAYS);
-  const [livePackages, setLivePackages] = useState(DEFAULT_PACKAGES);
+  /* Global Admin-Controlled Live Config (Initialized from live cache to avoid hardcoded flashes) */
+  const initialCachedSite = getCachedSiteConfig();
+  const initialCachedPkgs = getCachedPackages();
+  const [landingConfig, setLandingConfig] = useState(() => initialCachedSite?.landingConfig || DEFAULT_LANDING_CONFIG);
+  const [paymentGateways, setPaymentGateways] = useState(() => initialCachedSite?.paymentGateways || DEFAULT_PAYMENT_GATEWAYS);
+  const [livePackages, setLivePackages] = useState(() => initialCachedPkgs || DEFAULT_PACKAGES);
+  const [pricingDisplayConfig, setPricingDisplayConfig] = useState(() => initialCachedSite?.pricingDisplayConfig || DEFAULT_PRICING_DISPLAY_CONFIG);
+  const [isLiveConfigLoaded, setIsLiveConfigLoaded] = useState(() => !isSupabaseConfigured() || Boolean(initialCachedPkgs));
+  const [rawUserPermissions, setRawUserPermissions] = useState(null);
 
   /* Load & subscribe to live public site config, packages & payment gateways across ALL browsers */
   useEffect(() => {
@@ -70,6 +85,8 @@ export default function App() {
       if (pkgs) setLivePackages(pkgs);
       if (siteData?.landingConfig) setLandingConfig(siteData.landingConfig);
       if (siteData?.paymentGateways) setPaymentGateways(siteData.paymentGateways);
+      if (siteData?.pricingDisplayConfig) setPricingDisplayConfig(siteData.pricingDisplayConfig);
+      setIsLiveConfigLoaded(true);
     };
 
     refreshPublicState();
@@ -95,9 +112,11 @@ export default function App() {
         fetchLivePackages().then((pkgs) => pkgs && setLivePackages(pkgs));
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_settings' }, () => {
+        fetchLivePackages().then((pkgs) => pkgs && setLivePackages(pkgs));
         fetchLiveSiteAndPaymentConfig().then((siteData) => {
           if (siteData?.landingConfig) setLandingConfig(siteData.landingConfig);
           if (siteData?.paymentGateways) setPaymentGateways(siteData.paymentGateways);
+          if (siteData?.pricingDisplayConfig) setPricingDisplayConfig(siteData.pricingDisplayConfig);
         });
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => {
@@ -221,6 +240,18 @@ export default function App() {
         });
       }
 
+      /* Load Admin per-user menu & feature overrides if configured */
+      try {
+        const { data: permRow } = await supabase
+          .from('platform_settings')
+          .select('setting_value')
+          .eq('setting_key', `user_permissions_${userId}`)
+          .maybeSingle();
+        setRawUserPermissions(permRow?.setting_value || null);
+      } catch {
+        setRawUserPermissions(null);
+      }
+
       /* Load business pages */
       const { data: pagesData } = await supabase
         .from('business_pages')
@@ -301,6 +332,9 @@ export default function App() {
             window.dispatchEvent(new CustomEvent('saas-quota-updated', { detail: { userId: user.id, usage: fresh } }));
           });
         }
+        if (payload?.new?.setting_key === `user_permissions_${user.id}`) {
+          setRawUserPermissions(payload.new.setting_value || null);
+        }
       })
       .subscribe();
 
@@ -323,9 +357,12 @@ export default function App() {
   const handleCheckoutSuccess = async () => {
     if (user && isSupabaseConfigured()) {
       await loadUserData(user.id);
-    } else if (checkoutPlan) {
+      const freshUsage = await fetchSupabaseQuotaUsage(user.id);
+      window.dispatchEvent(new CustomEvent('saas-quota-updated', { detail: { userId: user.id, usage: freshUsage } }));
+    } else if (checkoutPlan && !checkoutPlan.isTokenTopup) {
       const now = new Date();
-      const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const durationDays = checkoutPlan.billingCycle === 'yearly' ? 365 : 30;
+      const expires = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
       setUserProfile(prev => ({
         ...prev,
         plan_tier: checkoutPlan.id,
@@ -339,11 +376,25 @@ export default function App() {
     setCheckoutPlan(null);
   };
 
-  const handleAuthSuccess = (authenticatedUser) => {
+  const handleOpenCustomPlan = (ctx = {}) => {
+    setCustomBuilderContext({
+      billingCycle: ctx?.billingCycle === 'yearly' ? 'yearly' : (pricingDisplayConfig?.defaultBilling || 'monthly'),
+      selectedCurrency: ctx?.selectedCurrency || pricingDisplayConfig?.defaultCurrency || 'BDT'
+    });
+    setIsCustomBuilderOpen(true);
+  };
+
+  const handleAuthSuccess = (authenticatedUser, pendingCustomPlan = null) => {
     setUser(authenticatedUser);
     navigateTo('dashboard');
     if (isSupabaseConfigured()) {
       loadUserData(authenticatedUser.id);
+    }
+    if (pendingCustomPlan) {
+      setIsCustomBuilderOpen(false);
+      setCheckoutPlan(pendingCustomPlan);
+      setIsCheckoutOpen(true);
+      return;
     }
     if (checkoutPlan && checkoutPlan.id !== 'free') {
       setIsCheckoutOpen(true);
@@ -406,8 +457,8 @@ export default function App() {
     }
 
     /* Enforce quota check if adding a new page */
-    if (isNew && maxAllowed < 999 && pages.length >= maxAllowed) {
-      throw new Error(`Quota Reached: Your current ${userProfile?.plan_tier?.toUpperCase() || 'FREE'} plan allows a maximum of ${maxAllowed} page(s). Please upgrade to connect more.`);
+    if (isNew && pages.length >= maxAllowed) {
+      throw new Error(`Quota Reached: Your current ${userProfile?.plan_tier?.toUpperCase() || 'FREE'} plan allows a maximum of ${maxAllowed} connected account(s). Please upgrade to connect more.`);
     }
 
     if (isSupabaseConfigured() && user) {
@@ -581,10 +632,13 @@ export default function App() {
               user={user}
               userProfile={userProfile}
               livePackages={livePackages}
+              isLiveConfigLoaded={isLiveConfigLoaded}
               pricingConfig={landingConfig.pricing}
+              pricingDisplayConfig={pricingDisplayConfig}
               paymentSectionConfig={landingConfig.paymentSection}
               paymentGateways={paymentGateways}
               onGoToDashboard={() => navigateTo('dashboard')}
+              onOpenCustomPlan={handleOpenCustomPlan}
               onSelectPlan={(selectedTier, isCurrentPlan) => {
                 if (isCurrentPlan) {
                   navigateTo('dashboard');
@@ -624,79 +678,128 @@ export default function App() {
               activeTab={activeAdminTab}
               setActiveTab={setActiveAdminTab}
               ordersCount={orders.length}
+              allowedMenus={resolveUserPermissions(userProfile?.plan_tier, rawUserPermissions).menus}
+              userProfile={userProfile}
             />
             <main className="flex-1 h-full overflow-y-auto p-6 md:p-8 bg-gradient-to-b from-slate-950 via-slate-900/50 to-slate-950">
               <div className="w-full max-w-7xl mx-auto space-y-6">
-                {activeAdminTab === 'overview' && (
-                  <DashboardOverview
-                    pages={pages}
-                    orders={orders}
-                    userProfile={userProfile}
-                    onNavigate={setActiveAdminTab}
-                  />
-                )}
-                {activeAdminTab === 'social-media' && (
-                  <SocialMediaManager
-                    pages={pages}
-                    userProfile={userProfile}
-                    onSavePage={handleSavePage}
-                    onDeletePage={handleDeletePage}
-                    onUpgradePlan={() => setActiveAdminTab('profile')}
-                  />
-                )}
-                {activeAdminTab === 'auto-post' && (
-                  <AutoPostScheduler
-                    pages={pages}
-                    userProfile={userProfile}
-                  />
-                )}
-                {activeAdminTab === 'api-integrations' && (
-                  <ApiIntegrations
-                    pages={pages}
-                    userProfile={userProfile}
-                  />
-                )}
-                {activeAdminTab === 'ai-config' && (
-                  <AIAgentConfig
-                    pages={pages}
-                    userProfile={userProfile}
-                    onUpdatePageConfig={handleUpdatePageConfig}
-                    onUpgradePlan={() => setActiveAdminTab('profile')}
-                  />
-                )}
-                {activeAdminTab === 'orders' && (
-                  <OrdersManager
-                    orders={orders}
-                    pages={pages}
-                    onAddOrder={handleAddOrder}
-                    onUpdateOrderStatus={handleUpdateOrderStatus}
-                    onDeleteOrder={handleDeleteOrder}
-                  />
-                )}
-                {activeAdminTab === 'simulator' && (
-                  <TestChatSimulator
-                    pages={pages}
-                    selectedPage={pages[0]}
-                    userProfile={userProfile}
-                    onUpgradePlan={() => setActiveAdminTab('profile')}
-                  />
-                )}
-                {activeAdminTab === 'profile' && (
-                  <UserProfile
-                    user={user}
-                    userProfile={userProfile}
-                    pages={pages}
-                    livePackages={livePackages}
-                    onUpdateSubscription={handleUpdateSubscription}
-                    onOpenCheckout={handleOpenCheckout}
-                    onNavigateLandingPricing={() => navigateTo('landing')}
-                  />
-                )}
+                {!isLiveConfigLoaded ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 py-4">
+                    {[1, 2, 3, 4].map((idx) => (
+                      <div key={idx} className="h-36 rounded-2xl bg-slate-900/70 border border-slate-800 animate-pulse" />
+                    ))}
+                  </div>
+                ) : (() => {
+                  const userPerms = resolveUserPermissions(userProfile?.plan_tier, rawUserPermissions);
+                  const visibleTab = userPerms.menus.includes(activeAdminTab)
+                    ? activeAdminTab
+                    : (userPerms.menus[0] || 'overview');
+                  return (
+                    <>
+                      {visibleTab === 'overview' && (
+                        <DashboardOverview
+                          pages={pages}
+                          orders={orders}
+                          userProfile={userProfile}
+                          livePackages={livePackages}
+                          pricingDisplayConfig={pricingDisplayConfig}
+                          userPermissions={userPerms}
+                          onOpenCheckout={handleOpenCheckout}
+                          onNavigate={setActiveAdminTab}
+                        />
+                      )}
+                      {visibleTab === 'social-media' && (
+                        <SocialMediaManager
+                          pages={pages}
+                          userProfile={userProfile}
+                          livePackages={livePackages}
+                          userPermissions={userPerms}
+                          onSavePage={handleSavePage}
+                          onDeletePage={handleDeletePage}
+                          onUpgradePlan={() => setActiveAdminTab('profile')}
+                        />
+                      )}
+                      {visibleTab === 'auto-post' && (
+                        <AutoPostScheduler
+                          pages={pages}
+                          userProfile={userProfile}
+                          livePackages={livePackages}
+                          userPermissions={userPerms}
+                          onUpgradePlan={() => setActiveAdminTab('profile')}
+                        />
+                      )}
+                      {visibleTab === 'api-integrations' && (
+                        <ApiIntegrations
+                          pages={pages}
+                          userProfile={userProfile}
+                          userPermissions={userPerms}
+                          onUpgradePlan={() => setActiveAdminTab('profile')}
+                        />
+                      )}
+                      {visibleTab === 'ai-config' && (
+                        <AIAgentConfig
+                          pages={pages}
+                          userProfile={userProfile}
+                          onUpdatePageConfig={handleUpdatePageConfig}
+                          onUpgradePlan={() => setActiveAdminTab('profile')}
+                        />
+                      )}
+                      {visibleTab === 'orders' && (
+                        <OrdersManager
+                          orders={orders}
+                          pages={pages}
+                          userProfile={userProfile}
+                          userPermissions={userPerms}
+                          onAddOrder={handleAddOrder}
+                          onUpdateOrderStatus={handleUpdateOrderStatus}
+                          onDeleteOrder={handleDeleteOrder}
+                        />
+                      )}
+                      {visibleTab === 'simulator' && (
+                        <TestChatSimulator
+                          pages={pages}
+                          selectedPage={pages[0]}
+                          userProfile={userProfile}
+                          livePackages={livePackages}
+                          onUpgradePlan={() => setActiveAdminTab('profile')}
+                        />
+                      )}
+                      {visibleTab === 'profile' && (
+                        <UserProfile
+                          user={user}
+                          userProfile={userProfile}
+                          pages={pages}
+                          livePackages={livePackages}
+                          pricingDisplayConfig={pricingDisplayConfig}
+                          onUpdateSubscription={handleUpdateSubscription}
+                          onOpenCheckout={handleOpenCheckout}
+                          onOpenCustomPlan={handleOpenCustomPlan}
+                          onNavigateLandingPricing={() => navigateTo('landing')}
+                        />
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </main>
           </div>
         </div>
       )}
+
+      {/* Custom Plan Interactive Builder & Live Pricing Calculator Popup */}
+      <CustomPlanBuilderModal
+        isOpen={isCustomBuilderOpen}
+        user={user}
+        pricingDisplayConfig={pricingDisplayConfig}
+        initialBillingCycle={customBuilderContext.billingCycle}
+        initialCurrency={customBuilderContext.selectedCurrency}
+        onClose={() => setIsCustomBuilderOpen(false)}
+        onAuthSuccess={(authedUser, customPlanPayload) => handleAuthSuccess(authedUser, customPlanPayload)}
+        onProceedCheckout={(customPlanPayload) => {
+          setIsCustomBuilderOpen(false);
+          handleOpenCheckout(customPlanPayload);
+        }}
+      />
 
       {/* Subscription Checkout & Payment Gateway Modal */}
       <SubscriptionCheckoutModal
@@ -704,6 +807,7 @@ export default function App() {
         plan={checkoutPlan}
         user={user}
         paymentGateways={paymentGateways}
+        pricingDisplayConfig={pricingDisplayConfig}
         onClose={() => {
           setIsCheckoutOpen(false);
           setCheckoutPlan(null);
@@ -717,6 +821,7 @@ export default function App() {
         initialMode={authMode}
         initialPlan={selectedPlanForAuth}
         livePackages={livePackages}
+        onOpenCustomPlan={() => handleOpenCustomPlan()}
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
       />

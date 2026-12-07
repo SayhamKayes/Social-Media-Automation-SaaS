@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { X, Lock, Mail, User, AlertCircle, CheckCircle2, Sparkles, KeyRound, Crown, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Lock, Mail, User, AlertCircle, CheckCircle2, Sparkles, KeyRound, Crown, ArrowLeft, ChevronDown, Check, Sliders } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { DEFAULT_PACKAGES } from '../../lib/landingContent';
 
@@ -9,6 +9,7 @@ export default function AuthModal({
   initialMode = 'login', 
   initialPlan = 'free',
   livePackages = null,
+  onOpenCustomPlan = null,
   onAuthSuccess 
 }) {
   const [mode, setMode] = useState(initialMode); /* 'login' | 'signup' | 'forgot' */
@@ -17,13 +18,26 @@ export default function AuthModal({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [selectedPlan, setSelectedPlan] = useState(initialPlan || 'free');
+  const [tierDropdownOpen, setTierDropdownOpen] = useState(false);
+  const tierDropdownRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
+    const handleOutsideTier = (ev) => {
+      if (tierDropdownRef.current && !tierDropdownRef.current.contains(ev.target)) {
+        setTierDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideTier);
+    return () => document.removeEventListener('mousedown', handleOutsideTier);
+  }, []);
+
+  useEffect(() => {
     setMode(initialMode);
     setSelectedPlan(initialPlan || 'free');
+    setTierDropdownOpen(false);
     setErrorMsg('');
     setSuccessMsg('');
   }, [initialMode, initialPlan, isOpen]);
@@ -307,36 +321,86 @@ export default function AuthModal({
                   </div>
                 </div>
 
-                {/* Selected Plan Selector */}
-                <div>
+                {/* Custom-Themed Subscription Tier Dropdown */}
+                <div ref={tierDropdownRef} className="relative">
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2 flex items-center justify-between">
                     <span>Initial Subscription Tier</span>
                     <span className="text-indigo-400 font-bold capitalize">
                       {planOptions.find(p => p.id === selectedPlan)?.name || 'Free Trial'}
                     </span>
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {planOptions.map((opt) => (
+                  {(() => {
+                    const currentTier = planOptions.find(p => p.id === selectedPlan) || planOptions[0];
+                    return (
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setSelectedPlan(opt.id)}
-                        className={`p-2.5 rounded-xl border text-left transition ${
-                          selectedPlan === opt.id
-                            ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-sm'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                        }`}
+                        onClick={() => setTierDropdownOpen((prev) => !prev)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-indigo-500/60 text-left flex items-center justify-between transition"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold">{opt.name}</span>
-                          <Crown className={`w-3.5 h-3.5 ${selectedPlan === opt.id ? 'text-indigo-400' : 'text-slate-600'}`} />
+                        <div className="flex items-center space-x-2.5">
+                          <Crown className="w-4 h-4 text-indigo-400 shrink-0" />
+                          <div>
+                            <span className="text-xs font-bold text-white block leading-tight">
+                              {currentTier?.name || 'Free Trial'}
+                            </span>
+                            <span className="text-[10px] text-slate-400 block">
+                              {currentTier?.price} • {currentTier?.pages >= 999 ? 'Unlimited' : `${currentTier?.pages} page${currentTier?.pages > 1 ? 's' : ''}`}
+                            </span>
+                          </div>
                         </div>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {opt.price} • {opt.pages >= 999 ? 'Unlimited' : `${opt.pages} page${opt.pages > 1 ? 's' : ''}`}
-                        </p>
+                        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${tierDropdownOpen ? 'rotate-180' : ''}`} />
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })()}
+
+                  {tierDropdownOpen && (
+                    <div className="absolute z-50 left-0 right-0 mt-1.5 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-1 max-h-64 overflow-y-auto">
+                      {planOptions.map((opt) => {
+                        const active = selectedPlan === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedPlan(opt.id);
+                              setTierDropdownOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 rounded-lg text-left flex items-center justify-between transition ${
+                              active ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
+                            }`}
+                          >
+                            <div>
+                              <span className="text-xs block">{opt.name}</span>
+                              <span className={`text-[10px] block ${active ? 'text-indigo-100' : 'text-slate-400'}`}>
+                                {opt.price} • {opt.pages >= 999 ? 'Unlimited' : `${opt.pages} page${opt.pages > 1 ? 's' : ''}`}
+                              </span>
+                            </div>
+                            {active && <Check className="w-3.5 h-3.5 text-white shrink-0" />}
+                          </button>
+                        );
+                      })}
+
+                      {onOpenCustomPlan && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTierDropdownOpen(false);
+                            onClose && onClose();
+                            onOpenCustomPlan();
+                          }}
+                          className="w-full px-3 py-2 rounded-lg text-left flex items-center justify-between bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition mt-1"
+                        >
+                          <div className="flex items-center space-x-2">
+                            <Sliders className="w-3.5 h-3.5 text-amber-400" />
+                            <div>
+                              <span className="text-xs font-bold block">Custom Plan (Build Your Own)</span>
+                              <span className="text-[10px] text-amber-200/80 block">Choose pages, contacts, AI tokens &amp; platforms</span>
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </>
             )}
