@@ -451,6 +451,8 @@ export default function AutoPostScheduler({ pages = [], userProfile = null, live
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'publish_or_append_sheet',
+          user_id: userProfile?.id || null,
+          quota_already_counted: true,
           ...postPayload,
           notification_email: userProfile?.email || '',
           google_sheet_link: googleSheetLink,
