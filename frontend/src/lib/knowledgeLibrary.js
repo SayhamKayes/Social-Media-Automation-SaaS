@@ -1,12 +1,14 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 
-/* Plan Quota Limits for Messages, Bot AI Tokens, and Social Auto-Posts */
+/* Plan Quota Limits for Messages, Bot AI Tokens, Unique Contacts, and Social Auto-Posts */
 export const PLAN_QUOTA_LIMITS = {
   free: {
     id: 'free',
     name: 'Free Trial',
     priceBDT: '৳0',
     pagesAllowed: 1,
+    contactLimit: 10,
+    contactLabel: '10 Unique',
     messageLimit: 5000,
     messageLabel: '5K / Month',
     tokenLimit: 50000,
@@ -19,6 +21,8 @@ export const PLAN_QUOTA_LIMITS = {
     name: 'Starter Growth',
     priceBDT: '৳1,499',
     pagesAllowed: 3,
+    contactLimit: 2500,
+    contactLabel: '2,500 Unique',
     messageLimit: 50000,
     messageLabel: '50K / Month',
     tokenLimit: 500000,
@@ -31,6 +35,8 @@ export const PLAN_QUOTA_LIMITS = {
     name: 'Business Pro',
     priceBDT: '৳3,999',
     pagesAllowed: 10,
+    contactLimit: 15000,
+    contactLabel: '15,000 Unique',
     messageLimit: 250000,
     messageLabel: '250K / Month',
     tokenLimit: 2500000,
@@ -42,7 +48,9 @@ export const PLAN_QUOTA_LIMITS = {
     id: 'agency',
     name: 'Agency Enterprise',
     priceBDT: '৳9,999',
-    pagesAllowed: 9999,
+    pagesAllowed: 25,
+    contactLimit: 50000,
+    contactLabel: '50,000 Unique',
     messageLimit: 10000000,
     messageLabel: '10M / Month',
     tokenLimit: 10000000,
@@ -92,9 +100,11 @@ export const getLocalQuotaUsage = (userId = 'default') => {
         messagesUsed: Number(parsed.messagesUsed) || 0,
         tokensUsed: Number(parsed.tokensUsed) || 0,
         postsUsed: Number(parsed.postsUsed) || 0,
+        contactsUsed: Number(parsed.contactsUsed) || 0,
         customTokenLimit: parsed.customTokenLimit ? Number(parsed.customTokenLimit) : null,
         customMessageLimit: parsed.customMessageLimit ? Number(parsed.customMessageLimit) : null,
         customPostLimit: parsed.customPostLimit ? Number(parsed.customPostLimit) : null,
+        customContactLimit: parsed.customContactLimit ? Number(parsed.customContactLimit) : null,
         nextResetAt: parsed.nextResetAt || null
       };
     }
@@ -105,9 +115,11 @@ export const getLocalQuotaUsage = (userId = 'default') => {
     messagesUsed: 0,
     tokensUsed: 0,
     postsUsed: 0,
+    contactsUsed: 0,
     customTokenLimit: null,
     customMessageLimit: null,
     customPostLimit: null,
+    customContactLimit: null,
     nextResetAt: null
   };
 };
@@ -120,12 +132,14 @@ export const fetchSupabaseQuotaUsage = async (userId) => {
     localDefault &&
     (localDefault.tokensUsed > localUser.tokensUsed ||
       localDefault.messagesUsed > localUser.messagesUsed ||
-      localDefault.postsUsed > localUser.postsUsed)
+      localDefault.postsUsed > localUser.postsUsed ||
+      localDefault.contactsUsed > localUser.contactsUsed)
       ? {
           ...localUser,
           messagesUsed: Math.max(localUser.messagesUsed, localDefault.messagesUsed),
           tokensUsed: Math.max(localUser.tokensUsed, localDefault.tokensUsed),
-          postsUsed: Math.max(localUser.postsUsed, localDefault.postsUsed)
+          postsUsed: Math.max(localUser.postsUsed, localDefault.postsUsed),
+          contactsUsed: Math.max(localUser.contactsUsed, localDefault.contactsUsed)
         }
       : localUser;
 
@@ -146,9 +160,11 @@ export const fetchSupabaseQuotaUsage = async (userId) => {
         messagesUsed: Number(parsed.messagesUsed) || 0,
         tokensUsed: Number(parsed.tokensUsed) || 0,
         postsUsed: Number(parsed.postsUsed) || 0,
+        contactsUsed: Number(parsed.contactsUsed) || 0,
         customTokenLimit: parsed.customTokenLimit ? Number(parsed.customTokenLimit) : null,
         customMessageLimit: parsed.customMessageLimit ? Number(parsed.customMessageLimit) : null,
         customPostLimit: parsed.customPostLimit ? Number(parsed.customPostLimit) : null,
+        customContactLimit: parsed.customContactLimit ? Number(parsed.customContactLimit) : null,
         nextResetAt: parsed.nextResetAt || null
       };
 
@@ -158,7 +174,7 @@ export const fetchSupabaseQuotaUsage = async (userId) => {
     }
 
     /* No row in Supabase yet: if user has any local usage, persist it to Supabase so Admin Panel sees it */
-    if (bestLocal.tokensUsed > 0 || bestLocal.messagesUsed > 0 || bestLocal.postsUsed > 0) {
+    if (bestLocal.tokensUsed > 0 || bestLocal.messagesUsed > 0 || bestLocal.postsUsed > 0 || bestLocal.contactsUsed > 0) {
       const initialSync = { ...bestLocal, updatedAt: new Date().toISOString() };
       localStorage.setItem(`saas_quota_usage_${userId}`, JSON.stringify(initialSync));
       await supabase.from('platform_settings').upsert(
@@ -177,30 +193,78 @@ export const fetchSupabaseQuotaUsage = async (userId) => {
   return bestLocal;
 };
 
-/* Get Effective Quota Limits + Remaining Counts for a User */
-export const getEffectiveUserQuota = (userProfile = null, usageOverride = null) => {
-  const basePlan = getPlanQuotaConfig(userProfile?.plan_tier || 'free');
+/* Get Effective Quota Limits + Remaining Counts for a User (Dynamically reads Admin-edited packages first) */
+export const getEffectiveUserQuota = (userProfile = null, usageOverride = null, livePackages = null) => {
+  const planTier = String(userProfile?.plan_tier || 'free').toLowerCase();
+  const basePlan = getPlanQuotaConfig(planTier);
   const usage = usageOverride || getLocalQuotaUsage(userProfile?.id || 'default');
+  let pkgList = Array.isArray(livePackages) && livePackages.length > 0 ? livePackages : null;
+  if (!pkgList && typeof window !== 'undefined') {
+    try {
+      const cached = localStorage.getItem('saas_live_packages_cache');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) pkgList = parsed;
+      }
+    } catch {
+      /* ignore cache error */
+    }
+  }
+  const matchedLivePkg = pkgList
+    ? pkgList.find((p) => String(p.id || '').toLowerCase() === planTier)
+    : null;
 
-  const tokenLimit = usage.customTokenLimit || basePlan.tokenLimit;
-  const messageLimit = usage.customMessageLimit || basePlan.messageLimit;
-  const postLimit = usage.customPostLimit || basePlan.postLimit;
+  const pickFiniteNum = (val, fallback) => {
+    if (val === '' || val === null || val === undefined) return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+  };
+
+  const parsePkgFeatNum = (regex, fallback) => {
+    if (!matchedLivePkg || !Array.isArray(matchedLivePkg.features)) return fallback;
+    const line = matchedLivePkg.features.find((f) => regex.test(String(f || '')) && (/[0-9]/.test(String(f || '')) || /unlimited/i.test(String(f || ''))))
+      || matchedLivePkg.features.find((f) => regex.test(String(f || '')));
+    if (!line) return fallback;
+    if (/unlimited/i.test(line)) return 99999;
+    const m = String(line).match(/([0-9][0-9.,]*)\s*([kmb])?/i);
+    if (!m) return fallback;
+    const n = Number(m[1].replace(/,/g, ''));
+    if (!Number.isFinite(n) || n < 0) return fallback;
+    const suf = (m[2] || '').toUpperCase();
+    if (suf === 'K') return Math.round(n * 1000);
+    if (suf === 'M') return Math.round(n * 1000000);
+    if (suf === 'B') return Math.round(n * 1000000000);
+    return Math.round(n);
+  };
+
+  const tierTokenLimit = pickFiniteNum(matchedLivePkg?.token_limit, parsePkgFeatNum(/ai token|bot ai/i, basePlan.tokenLimit));
+  const tierMessageLimit = pickFiniteNum(matchedLivePkg?.message_limit, parsePkgFeatNum(/message credit|messages/i, basePlan.messageLimit));
+  const tierPostLimit = pickFiniteNum(matchedLivePkg?.post_limit, parsePkgFeatNum(/auto-post|social auto/i, basePlan.postLimit));
+  const tierContactLimit = pickFiniteNum(matchedLivePkg?.contact_limit, parsePkgFeatNum(/contact/i, basePlan.contactLimit));
+
+  const tokenLimit = pickFiniteNum(usage.customTokenLimit, tierTokenLimit);
+  const messageLimit = pickFiniteNum(usage.customMessageLimit, tierMessageLimit);
+  const postLimit = pickFiniteNum(usage.customPostLimit, tierPostLimit);
+  const contactLimit = pickFiniteNum(usage.customContactLimit, tierContactLimit);
 
   const tokensUsed = Number(usage.tokensUsed) || 0;
   const messagesUsed = Number(usage.messagesUsed) || 0;
   const postsUsed = Number(usage.postsUsed) || 0;
+  const contactsUsed = Number(usage.contactsUsed) || 0;
 
   const tokensRemaining = Math.max(0, tokenLimit - tokensUsed);
   const messagesRemaining = Math.max(0, messageLimit - messagesUsed);
   const postsRemaining = Math.max(0, postLimit - postsUsed);
+  const contactsRemaining = Math.max(0, contactLimit - contactsUsed);
 
   const isTokenExhausted = tokensUsed >= tokenLimit;
   const isMessageExhausted = messagesUsed >= messageLimit;
+  const isContactExhausted = contactsUsed >= contactLimit;
   const nextResetDate = getNextTokenResetDate(userProfile, usage);
 
   return {
-    planName: basePlan.name,
-    priceBDT: basePlan.priceBDT,
+    planName: matchedLivePkg?.name || basePlan.name,
+    priceBDT: matchedLivePkg?.price_bdt || basePlan.priceBDT,
     tokenLimit,
     tokensUsed,
     tokensRemaining,
@@ -212,17 +276,22 @@ export const getEffectiveUserQuota = (userProfile = null, usageOverride = null) 
     postLimit,
     postsUsed,
     postsRemaining,
+    contactLimit,
+    contactsUsed,
+    contactsRemaining,
+    isContactExhausted,
     nextResetDate
   };
 };
 
-export const incrementQuotaUsage = async (userId = 'default', { messages = 0, tokens = 0, posts = 0 }) => {
+export const incrementQuotaUsage = async (userId = 'default', { messages = 0, tokens = 0, posts = 0, contacts = 0 }) => {
   const current = await fetchSupabaseQuotaUsage(userId);
   const updated = {
     ...current,
     messagesUsed: current.messagesUsed + messages,
     tokensUsed: current.tokensUsed + tokens,
     postsUsed: current.postsUsed + posts,
+    contactsUsed: (current.contactsUsed || 0) + contacts,
     updatedAt: new Date().toISOString()
   };
 

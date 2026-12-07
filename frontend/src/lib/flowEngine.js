@@ -1,13 +1,13 @@
 /* Shared Hybrid Bot Flow Engine (Knowledge-First Guard + Button Doc Search + Live Order Tracking + AI Fallback) */
 
 export const DEFAULT_AI_COST_POLICY = {
-  globalBotMode: 'flow',
+  globalBotMode: 'hybrid',
   requireByokForFreeAndStarter: true,
   updatedAt: ''
 };
 
 export const DEFAULT_FLOW_CONFIG = {
-  botMode: 'flow',
+  botMode: 'hybrid',
   welcomeKeywords: [
     'hi',
     'hello',
@@ -327,7 +327,7 @@ export const evaluateFlowTurn = ({
   const payload = String(payloadId || '').trim().toUpperCase();
   const currentStep = sessionState?.current_step || 'IDLE';
   const sessData = { ...(sessionState?.data || {}) };
-  const botMode = cfg.botMode || aiCostPolicy?.globalBotMode || 'flow';
+  const botMode = cfg.botMode || aiCostPolicy?.globalBotMode || 'hybrid';
 
   const makeButtons = () =>
     (cfg.menuButtons || []).slice(0, 10).map((b, idx) => ({
@@ -402,12 +402,10 @@ export const evaluateFlowTurn = ({
     };
   }
 
-  /* If aiCostPolicy / Admin / Master permits AI */
+  /* Free & Starter tiers strictly require user BYOK Gemini API key; Business/Agency/Custom use Platform Master AI automatically */
   const tier = String(planTier || 'free').toLowerCase();
-  const requireByok = aiCostPolicy?.requireByokForFreeAndStarter !== false;
   const freeOrStarter = tier === 'free' || tier === 'starter';
-  const isAdminOrMasterAssigned = botMode === 'hybrid' || botMode === 'ai';
-  const canUseAi = hasByokKey || (hasPlatformKey && (isAdminOrMasterAssigned || !requireByok || !freeOrStarter));
+  const canUseAi = freeOrStarter ? Boolean(hasByokKey) : (Boolean(hasByokKey) || Boolean(hasPlatformKey));
 
   /* Multi-Step Order Capture Funnel */
   if (currentStep === 'ASK_PACKAGE') {
