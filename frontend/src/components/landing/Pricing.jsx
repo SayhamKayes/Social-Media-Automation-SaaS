@@ -4,7 +4,6 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import {
   DEFAULT_LANDING_CONFIG,
   DEFAULT_PACKAGES,
-  DEFAULT_PAYMENT_GATEWAYS,
   DEFAULT_PRICING_DISPLAY_CONFIG,
   DEFAULT_CUSTOM_PLAN_CONFIG,
   computePlanDisplayPrice,
@@ -13,10 +12,6 @@ import {
   formatFeatureLabel,
   fetchLivePackages
 } from '../../lib/landingContent';
-import bkashLogo from '../../assets/bkash.png';
-import nagadLogo from '../../assets/nagad.png';
-import rocketLogo from '../../assets/rocket.png';
-import sslcommerzLogo from '../../assets/sslcommerz.svg';
 
 export default function Pricing({
   user = null,
@@ -25,8 +20,6 @@ export default function Pricing({
   isLiveConfigLoaded = true,
   pricingConfig = DEFAULT_LANDING_CONFIG.pricing,
   pricingDisplayConfig = DEFAULT_PRICING_DISPLAY_CONFIG,
-  paymentSectionConfig = DEFAULT_LANDING_CONFIG.paymentSection,
-  paymentGateways = DEFAULT_PAYMENT_GATEWAYS,
   onSelectPlan,
   onOpenCustomPlan,
   onGoToDashboard
@@ -101,18 +94,8 @@ export default function Pricing({
   }, [Boolean(livePackages)]);
 
   const pCfg = { ...DEFAULT_LANDING_CONFIG.pricing, ...(pricingConfig || {}) };
-  const payCfg = { ...DEFAULT_LANDING_CONFIG.paymentSection, ...(paymentSectionConfig || {}) };
-  const gateways = paymentGateways || DEFAULT_PAYMENT_GATEWAYS;
-
-  const paymentLogoItems = [
-    { id: 'bkash', label: 'bKash', logo: bkashLogo },
-    { id: 'nagad', label: 'Nagad', logo: nagadLogo },
-    { id: 'rocket', label: 'Rocket', logo: rocketLogo },
-    { id: 'sslcommerz', label: 'SSLCOMMERZ', logo: sslcommerzLogo }
-  ].filter((item) => gateways[item.id]?.is_active !== false);
 
   return (
-    <>
       <section id="pricing" className="py-24 bg-slate-900/40 border-t border-slate-800/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-3xl mx-auto mb-16">
@@ -443,41 +426,5 @@ export default function Pricing({
           )}
         </div>
       </section>
-
-      {/* Official Payment Gateways Section (Synced Live with Admin Payment Gateway Manager) */}
-      {payCfg.visible !== false && paymentLogoItems.length > 0 && (
-      <section className="w-full border-t border-slate-800/80 bg-slate-950 py-24 text-center">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mx-auto mb-10">
-            <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-3">
-              {payCfg.eyebrow}
-            </p>
-            <h3 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              {payCfg.title}
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-400 mt-3 leading-relaxed">
-              {payCfg.subtitle}
-            </p>
-          </div>
-
-          {/* Prominent Active Payment Logos */}
-          <div className="flex flex-wrap items-center justify-center gap-10 sm:gap-14 md:gap-16 pt-2">
-            {paymentLogoItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-center transition-transform duration-300 hover:scale-110 cursor-pointer"
-              >
-                <img
-                  src={item.logo}
-                  alt={item.label}
-                  className="h-10 sm:h-12 md:h-14 w-auto object-contain drop-shadow-lg"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-      )}
-    </>
   );
 }
