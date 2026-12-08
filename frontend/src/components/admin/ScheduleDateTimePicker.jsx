@@ -9,17 +9,30 @@ const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
+const getBdNowLocalDate = (offsetDays = 0) => {
+  const bdShift = new Date(Date.now() + 6 * 3600 * 1000 + offsetDays * 86400000);
+  return new Date(
+    bdShift.getUTCFullYear(),
+    bdShift.getUTCMonth(),
+    bdShift.getUTCDate(),
+    bdShift.getUTCHours(),
+    bdShift.getUTCMinutes(),
+    0,
+    0
+  );
+};
+
 const parseIsoLocal = (val) => {
   if (!val || typeof val !== 'string' || !val.includes('T')) {
-    const now = new Date();
-    now.setHours(now.getHours() + 1, 0, 0, 0);
-    return now;
+    const nowBd = getBdNowLocalDate(0);
+    nowBd.setHours(nowBd.getHours() + 1, 0, 0, 0);
+    return nowBd;
   }
   const [datePart, timePart] = val.split('T');
   const [y, m, d] = datePart.split('-').map(Number);
   const [hh, mm] = (timePart || '12:00').split(':').map(Number);
   const dt = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0);
-  return isNaN(dt.getTime()) ? new Date() : dt;
+  return isNaN(dt.getTime()) ? getBdNowLocalDate(0) : dt;
 };
 
 const toIsoLocal = (dt) => {
@@ -114,12 +127,12 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
   for (let i = 0; i < firstDayOfMonth; i++) calendarCells.push(null);
   for (let d = 1; d <= daysInMonth; d++) calendarCells.push(d);
 
-  const today = new Date();
+  const today = getBdNowLocalDate(0);
   const formattedTrigger = `${selectedDate.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric'
-  })} • ${pad2(hour12)}:${pad2(minutes)} ${isPm ? 'PM' : 'AM'}`;
+  })} • ${pad2(hour12)}:${pad2(minutes)} ${isPm ? 'PM' : 'AM'} (BD)`;
 
   /* Rotary Clock Dial Geometry */
   const dialValues = dialFocus === 'hour'
@@ -161,7 +174,7 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
             <div className="flex items-center space-x-2">
               <RotateCw className="w-3.5 h-3.5 text-indigo-400" />
               <span className="text-[11px] font-bold uppercase tracking-wider text-white">
-                Interactive Date &amp; Rotary Timer
+                Interactive Date &amp; Rotary Timer (BD • UTC+6)
               </span>
             </div>
 
@@ -251,7 +264,7 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
                 <button
                   type="button"
                   onClick={() => {
-                    const n = new Date();
+                    const n = getBdNowLocalDate(0);
                     n.setHours(hours24, minutes, 0, 0);
                     commitDate(n);
                   }}
@@ -262,8 +275,7 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
                 <button
                   type="button"
                   onClick={() => {
-                    const n = new Date();
-                    n.setDate(n.getDate() + 1);
+                    const n = getBdNowLocalDate(1);
                     n.setHours(hours24, minutes, 0, 0);
                     commitDate(n);
                   }}
