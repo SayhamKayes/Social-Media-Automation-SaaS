@@ -20,6 +20,8 @@ export default function SystemSettings({
 }) {
   const [metaAppId, setMetaAppId] = useState('');
   const [metaAppSecret, setMetaAppSecret] = useState('');
+  const [linkedinClientId, setLinkedinClientId] = useState('');
+  const [linkedinClientSecret, setLinkedinClientSecret] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas');
   const [autoPostWebhookUrl, setAutoPostWebhookUrl] = useState('https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post');
@@ -35,8 +37,10 @@ export default function SystemSettings({
 
   useEffect(() => {
     if (settings) {
-      if (settings.meta_app_id) setMetaAppId(settings.meta_app_id);
-      if (settings.meta_app_secret) setMetaAppSecret(settings.meta_app_secret);
+      if (settings.meta_app_id !== undefined) setMetaAppId(settings.meta_app_id);
+      if (settings.meta_app_secret !== undefined) setMetaAppSecret(settings.meta_app_secret);
+      if (settings.linkedin_client_id !== undefined) setLinkedinClientId(settings.linkedin_client_id);
+      if (settings.linkedin_client_secret !== undefined) setLinkedinClientSecret(settings.linkedin_client_secret);
       if (settings.gemini_api_key) setGeminiApiKey(settings.gemini_api_key);
       if (settings.webhook_url) setWebhookUrl(settings.webhook_url);
       if (settings.autopost_webhook_url) setAutoPostWebhookUrl(settings.autopost_webhook_url);
@@ -61,6 +65,8 @@ export default function SystemSettings({
       await onSaveSettings({
         meta_app_id: metaAppId.trim(),
         meta_app_secret: metaAppSecret.trim(),
+        linkedin_client_id: linkedinClientId.trim(),
+        linkedin_client_secret: linkedinClientSecret.trim(),
         gemini_api_key: geminiApiKey.trim(),
         webhook_url: webhookUrl.trim(),
         autopost_webhook_url: autoPostWebhookUrl.trim(),
@@ -229,6 +235,71 @@ export default function SystemSettings({
                 onChange={(e) => setMetaAppSecret(e.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500 font-mono transition"
               />
+            </div>
+          </div>
+
+          {/* OAuth Redirect URI Helper + LinkedIn Master App Credentials */}
+          <div className="pt-4 border-t border-slate-800/80 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-sky-300 flex items-center space-x-2">
+                <Globe className="w-3.5 h-3.5" />
+                <span>Global LinkedIn Developer App Credentials (1-Click Sign In)</span>
+              </h4>
+              <a
+                href="https://www.linkedin.com/developers/apps"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-sky-400 hover:text-sky-300 inline-flex items-center space-x-1"
+              >
+                <span>LinkedIn Developers</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                  LinkedIn Client ID
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 77x9k2m1p4q8w"
+                  value={linkedinClientId}
+                  onChange={(e) => setLinkedinClientId(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500 font-mono transition"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                  LinkedIn Client Secret
+                </label>
+                <input
+                  type="password"
+                  placeholder="Paste LinkedIn Client Secret..."
+                  value={linkedinClientSecret}
+                  onChange={(e) => setLinkedinClientSecret(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-sky-500 font-mono transition"
+                />
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Authorized OAuth Redirect URI (Add to Meta &amp; LinkedIn Developer Console)
+                </p>
+                <p className="text-xs font-mono text-indigo-300 truncate mt-0.5">
+                  {`${(liveClientHostUrl || 'https://skzbot.vercel.app').replace(/\/+$/, '')}/`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy(`${(liveClientHostUrl || 'https://skzbot.vercel.app').replace(/\/+$/, '')}/`, 'oauth_redirect')}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 inline-flex items-center space-x-1.5 shrink-0 transition"
+              >
+                {copiedKey === 'oauth_redirect' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedKey === 'oauth_redirect' ? 'Copied' : 'Copy URI'}</span>
+              </button>
             </div>
           </div>
         </div>
