@@ -13,6 +13,7 @@ export const isSupabaseConfigured = () => {
 export const SUPER_ADMIN_EMAILS = [
   'sayhamkayes101@gmail.com',
   'sayhamkayes@gmail.com',
+  'admin@skzbot.com',
   'admin@autoreply.ai'
 ];
 
