@@ -1,6 +1,6 @@
-# AutoReply AI: Multi-Tenant Social Media Automation Platform
+# SKzBOT: Multi-Tenant Social Media Automation Platform
 
-AutoReply AI is an enterprise-grade, multi-tenant conversational commerce and lead generation SaaS platform. It automates customer engagements, package recommendations, query resolution, and order capture across social channels such as Facebook Messenger using Google Gemini AI, n8n automation workflows, Supabase cloud database, and a modern React with Tailwind CSS interface.
+SKzBOT is an enterprise-grade, multi-tenant conversational commerce and lead generation SaaS platform. It automates customer engagements, package recommendations, query resolution, and order capture across social channels such as Facebook Messenger using Google Gemini AI, n8n automation workflows, Supabase cloud database, and a modern React with Tailwind CSS interface.
 
 ***
 
@@ -241,7 +241,7 @@ Social-Media-SaaS/
 
 ### Step 5: Connecting Tenant Pages in the Dashboard
 
-1. In the AutoReply AI dashboard (`/dashboard`), navigate to the **Social Media** tab.
+1. In the SKzBOT dashboard (`/dashboard`), navigate to the **Social Media** tab.
 2. Click **Connect New Page**.
 3. Input your **Page Name**, **Numeric Facebook Page ID**, and **Long-Lived Page Access Token**.
 4. Click **Save & Connect Page**.
