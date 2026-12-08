@@ -24,23 +24,21 @@ const PLAN_DETAILS = {
 export default function GlobalOrdersView({ orders = [], users = [], pages = [], onDeleteOrder }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [sourceFilter, setSourceFilter] = useState('all'); /* 'all' | 'signups' | 'chatbot' */
+  const [sourceFilter, setSourceFilter] = useState('all'); /* 'all' | 'paid' | 'trial' */
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
-  const getPageName = (pageId) => {
-    if (!pageId) return 'SaaS Platform Signup';
-    const found = pages.find(p => p.page_id === pageId);
-    return found ? found.page_name : pageId;
+  /* Keep ONLY SaaS Platform Package Purchases & Client Subscriptions (exclude client end-customer chatbot orders) */
+  const isPlatformSubscriptionOrder = (o) => {
+    const oid = String(o?.order_id || '').toUpperCase();
+    return oid.startsWith('SIGNUP-') || oid.startsWith('SUB-') || !o?.page_id;
   };
 
-  /* Build unified list combining orders + any registered user (including Free Trial) not yet in orders */
+  const platformOrders = orders.filter(isPlatformSubscriptionOrder);
+
+  /* Build unified list combining platform subscription orders + any registered user not yet in orders */
   const existingSignupUserIds = new Set(
-    orders
-      .filter(o => {
-        const oid = String(o.order_id || '').toUpperCase();
-        return oid.startsWith('SIGNUP-') || oid.startsWith('SUB-') || !o.page_id;
-      })
+    platformOrders
       .map(o => o.user_id)
       .filter(Boolean)
   );
@@ -68,28 +66,35 @@ export default function GlobalOrdersView({ orders = [], users = [], pages = [], 
       };
     });
 
-  const normalizedOrders = orders.map(o => {
-    const oid = String(o.order_id || '').toUpperCase();
-    const isSignupOrSub = oid.startsWith('SIGNUP-') || oid.startsWith('SUB-') || !o.page_id;
+  const normalizedOrders = platformOrders.map(o => {
+    const isPaid = Number(o.total_amount_bdt) > 0 && !String(o.order_status || '').toLowerCase().includes('free');
     return {
       ...o,
-      record_source: isSignupOrSub ? 'signup' : 'chatbot'
+      record_source: isPaid ? 'paid' : 'trial'
     };
   });
 
-  const combinedRecords = [...normalizedOrders, ...synthesizedUserEntries].sort(
+  const normalizedUsers = synthesizedUserEntries.map(u => {
+    const isPaid = Number(u.total_amount_bdt) > 0 && !String(u.order_status || '').toLowerCase().includes('free');
+    return {
+      ...u,
+      record_source: isPaid ? 'paid' : 'trial'
+    };
+  });
+
+  const combinedRecords = [...normalizedOrders, ...normalizedUsers].sort(
     (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
   );
 
   const totalBDT = combinedRecords.reduce((sum, o) => sum + (Number(o.total_amount_bdt) || 0), 0);
-  const signupCount = combinedRecords.filter(r => r.record_source === 'signup').length;
-  const chatbotCount = combinedRecords.filter(r => r.record_source === 'chatbot').length;
+  const paidCount = combinedRecords.filter(r => r.record_source === 'paid').length;
+  const trialCount = combinedRecords.filter(r => r.record_source === 'trial').length;
 
   const filteredRecords = combinedRecords.filter((o) => {
     const matchesSource =
       sourceFilter === 'all' ||
-      (sourceFilter === 'signups' && o.record_source === 'signup') ||
-      (sourceFilter === 'chatbot' && o.record_source === 'chatbot');
+      (sourceFilter === 'paid' && o.record_source === 'paid') ||
+      (sourceFilter === 'trial' && o.record_source === 'trial');
 
     const matchesSearch = 
       (o.customer_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -111,14 +116,14 @@ export default function GlobalOrdersView({ orders = [], users = [], pages = [], 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-white tracking-tight">Global Orders &amp; Inbound Leads</h2>
+          <h2 className="text-2xl font-black text-white tracking-tight">Platform Package Orders &amp; Subscriptions</h2>
           <p className="text-xs text-slate-400 mt-1">
-            Master audit trail of all user signups (Free Trial &amp; Paid Subscriptions) and automated AI Chatbot customer orders.
+            Audit trail of SaaS client package purchases and plan subscriptions (clients&apos; chatbot customer orders appear inside their own dashboard).
           </p>
         </div>
         <div className="flex items-center space-x-3">
           <div className="px-3.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold">
-            Total Volume: ৳{totalBDT.toLocaleString()} ({combinedRecords.length} Records)
+            Total Volume: ৳{totalBDT.toLocaleString()} ({combinedRecords.length} Clients)
           </div>
         </div>
       </div>
@@ -134,33 +139,33 @@ export default function GlobalOrdersView({ orders = [], users = [], pages = [], 
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
           }`}
         >
-          All Records ({combinedRecords.length})
+          All SaaS Subscriptions ({combinedRecords.length})
         </button>
 
         <button
           type="button"
-          onClick={() => setSourceFilter('signups')}
+          onClick={() => setSourceFilter('paid')}
           className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-            sourceFilter === 'signups'
-              ? 'bg-indigo-600 text-white shadow'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
-          }`}
-        >
-          <Crown className="w-3.5 h-3.5 text-amber-400" />
-          <span>User Signups &amp; Free Trials ({signupCount})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSourceFilter('chatbot')}
-          className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-            sourceFilter === 'chatbot'
+            sourceFilter === 'paid'
               ? 'bg-emerald-600 text-white shadow'
               : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
           }`}
         >
           <ShoppingBag className="w-3.5 h-3.5 text-emerald-300" />
-          <span>Chatbot Customer Orders ({chatbotCount})</span>
+          <span>Paid Packages ({paidCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSourceFilter('trial')}
+          className={`inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+            sourceFilter === 'trial'
+              ? 'bg-indigo-600 text-white shadow'
+              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+          }`}
+        >
+          <Crown className="w-3.5 h-3.5 text-amber-400" />
+          <span>Free Trial Signups ({trialCount})</span>
         </button>
       </div>
 
@@ -239,19 +244,10 @@ export default function GlobalOrdersView({ orders = [], users = [], pages = [], 
                       </td>
 
                       <td className="py-3.5 px-4">
-                        {order.record_source === 'signup' ? (
-                          <div>
-                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold">
-                              <Crown className="w-3 h-3" />
-                              <span>Platform Account / Subscription</span>
-                            </span>
-                          </div>
-                        ) : (
-                          <div>
-                            <p className="font-semibold text-slate-300">{getPageName(order.page_id)}</p>
-                            <p className="text-[10px] text-slate-500 font-mono">ID: {order.page_id || 'Chatbot'}</p>
-                          </div>
-                        )}
+                        <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] font-bold">
+                          <Crown className="w-3 h-3" />
+                          <span>Platform Account / Subscription</span>
+                        </span>
                       </td>
 
                       <td className="py-3.5 px-4">
