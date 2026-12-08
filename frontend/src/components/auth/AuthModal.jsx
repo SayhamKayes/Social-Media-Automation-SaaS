@@ -108,7 +108,7 @@ export default function AuthModal({
         setLoading(false);
         onAuthSuccess({
           id: 'demo-user-12345',
-          email: email || 'demo@socialsaas.com',
+          email: email || 'demo@skzbot.com',
           user_metadata: { name: fullName || 'Demo Entrepreneur', plan_tier: selectedPlan }
         });
         onClose();
