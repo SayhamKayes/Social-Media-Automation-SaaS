@@ -4,6 +4,8 @@ import Hero from './components/landing/Hero';
 import Features from './components/landing/Features';
 import HowItWorks from './components/landing/HowItWorks';
 import Pricing from './components/landing/Pricing';
+import WorkflowShowcase from './components/landing/WorkflowShowcase';
+import PaymentGatewaysSection from './components/landing/PaymentGatewaysSection';
 import Footer from './components/landing/Footer';
 import BackToTop from './components/landing/BackToTop';
 import AuthModal from './components/auth/AuthModal';
@@ -133,12 +135,24 @@ export default function App() {
     };
   }, []);
 
-  /* Dynamically update browser document title from Admin Landing CMS */
+  /* Dynamically update browser document title and meta tags from Admin Landing CMS */
   useEffect(() => {
     if (landingConfig?.brand?.siteTitle) {
-      document.title = landingConfig.brand.siteTitle;
+      const nextTitle = landingConfig.brand.siteTitle;
+      document.title = nextTitle;
+      const ogTitle = document.querySelector('meta[property="og:title"]');
+      if (ogTitle) ogTitle.setAttribute('content', nextTitle);
+      const twTitle = document.querySelector('meta[name="twitter:title"]');
+      if (twTitle) twTitle.setAttribute('content', nextTitle);
     }
-  }, [landingConfig?.brand?.siteTitle]);
+    const brandName = `${landingConfig?.brand?.firstWord || 'SKz'}${landingConfig?.brand?.accentWord && landingConfig?.brand?.accentWord !== 'BOT' ? ' ' : ''}${landingConfig?.brand?.accentWord || 'BOT'}`.trim();
+    if (brandName) {
+      const appNameMeta = document.querySelector('meta[name="application-name"]');
+      if (appNameMeta) appNameMeta.setAttribute('content', brandName);
+      const ogSite = document.querySelector('meta[property="og:site_name"]');
+      if (ogSite) ogSite.setAttribute('content', brandName);
+    }
+  }, [landingConfig?.brand?.siteTitle, landingConfig?.brand?.firstWord, landingConfig?.brand?.accentWord]);
 
   /* URL Path Synchronizer helper */
   const navigateTo = (view) => {
@@ -626,8 +640,6 @@ export default function App() {
               heroConfig={landingConfig.hero}
               onGetStarted={() => user ? navigateTo('dashboard') : handleOpenAuth('signup', 'free')}
             />
-            <Features featuresConfig={landingConfig.features} />
-            <HowItWorks howConfig={landingConfig.howItWorks} />
             <Pricing
               user={user}
               userProfile={userProfile}
@@ -635,8 +647,6 @@ export default function App() {
               isLiveConfigLoaded={isLiveConfigLoaded}
               pricingConfig={landingConfig.pricing}
               pricingDisplayConfig={pricingDisplayConfig}
-              paymentSectionConfig={landingConfig.paymentSection}
-              paymentGateways={paymentGateways}
               onGoToDashboard={() => navigateTo('dashboard')}
               onOpenCustomPlan={handleOpenCustomPlan}
               onSelectPlan={(selectedTier, isCurrentPlan) => {
@@ -659,6 +669,13 @@ export default function App() {
                   }
                 }
               }}
+            />
+            <Features featuresConfig={landingConfig.features} />
+            <WorkflowShowcase />
+            <HowItWorks howConfig={landingConfig.howItWorks} />
+            <PaymentGatewaysSection
+              paymentSectionConfig={landingConfig.paymentSection}
+              paymentGateways={paymentGateways}
             />
           </main>
           <Footer footerConfig={landingConfig.footer} />
