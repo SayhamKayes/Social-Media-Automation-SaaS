@@ -30,32 +30,34 @@ export default function Navbar({ onOpenAuth, onGoToDashboard, user, brand = DEFA
             <Bot className="w-6 h-6 text-white" />
           </div>
           <span className="text-xl font-bold tracking-tight text-white group-hover:text-slate-100 transition">
-            {b.firstWord} <span className="text-indigo-400">{b.accentWord}</span>
+            {b.firstWord}
+            {b.accentWord && b.accentWord !== 'BOT' ? ' ' : ''}
+            <span className="text-indigo-400">{b.accentWord}</span>
           </span>
         </button>
 
-        {/* Smooth Scroll Navigation Links */}
+        {/* Smooth Scroll Navigation Links (Section Order) */}
         <nav className="hidden md:flex items-center space-x-8 text-sm font-medium text-slate-300">
+          <a
+            href="#pricing"
+            onClick={(e) => scrollToSection(e, 'pricing')}
+            className="hover:text-white transition"
+          >
+            {b.navPricing || 'Pricing'}
+          </a>
           <a
             href="#features"
             onClick={(e) => scrollToSection(e, 'features')}
             className="hover:text-white transition"
           >
-            {b.navFeatures}
+            {b.navFeatures || 'Features'}
           </a>
           <a
             href="#how-it-works"
             onClick={(e) => scrollToSection(e, 'how-it-works')}
             className="hover:text-white transition"
           >
-            {b.navHowItWorks}
-          </a>
-          <a
-            href="#pricing"
-            onClick={(e) => scrollToSection(e, 'pricing')}
-            className="hover:text-white transition"
-          >
-            {b.navPricing}
+            {b.navHowItWorks || 'How It Works'}
           </a>
         </nav>
 
