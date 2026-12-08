@@ -26,7 +26,7 @@ export default function AdminHeader({ adminUser, settings = {}, onLogout }) {
         </div>
         <div>
           <div className="flex items-center space-x-2">
-            <h1 className="text-base font-extrabold text-white tracking-tight">AutoReply Master Console</h1>
+            <h1 className="text-base font-extrabold text-white tracking-tight">SKzBOT Master Console</h1>
             <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
               Super Admin
             </span>
