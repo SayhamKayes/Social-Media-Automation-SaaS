@@ -200,8 +200,47 @@ export default function AutoPostScheduler({
 
   /* Handle Local Photo Upload from User's PC -> Upload to Google Drive -> Auto-fill Drive Link */
   const handleLocalFileSelect = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const convertNonJpegToJpeg = async (rawFile) => {
+      const mime = String(rawFile.type || '').toLowerCase();
+      if (mime === 'image/jpeg' || mime === 'image/jpg') return rawFile;
+      return new Promise((resolve) => {
+        const img = new Image();
+        const objUrl = URL.createObjectURL(rawFile);
+        img.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+            canvas.toBlob(
+              (blob) => {
+                URL.revokeObjectURL(objUrl);
+                if (!blob) { resolve(rawFile); return; }
+                const jpgName = rawFile.name.replace(/\.[^.]+$/, '') + '.jpg';
+                resolve(new File([blob], jpgName, { type: 'image/jpeg' }));
+              },
+              'image/jpeg',
+              0.92
+            );
+          } catch {
+            URL.revokeObjectURL(objUrl);
+            resolve(rawFile);
+          }
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(rawFile);
+        };
+        img.src = objUrl;
+      });
+    };
+
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    const file = await convertNonJpegToJpeg(rawFile);
 
     setErrorMsg('');
     setToastMsg('');
@@ -323,9 +362,26 @@ export default function AutoPostScheduler({
 
       if (!res.ok) {
         const errTxt = await res.text().catch(() => '');
-        return { ok: false, error: `n8n Webhook returned HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}` };
+        return { ok: false, error: `n8n Webhook returned HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 160)}` : ''}` };
       }
-      return { ok: true };
+      const resJson = await res.json().catch(() => null);
+      if (resJson && resJson.ok === false) {
+        const reasons = [];
+        if (Array.isArray(resJson.failed) && resJson.failed.length > 0) {
+          reasons.push(...resJson.failed.map((f) => `${f.channel}: ${f.reason}`));
+        }
+        if (resJson.sheet_ok === false && resJson.sheet_error) {
+          reasons.push(`Google Sheet: ${resJson.sheet_error}`);
+        }
+        if (resJson.skip_reason) {
+          reasons.push(resJson.skip_reason);
+        }
+        return {
+          ok: false,
+          error: reasons.length > 0 ? reasons.join(' | ') : (resJson.message || 'Auto-Post workflow reported an error.')
+        };
+      }
+      return { ok: true, data: resJson };
     } catch (err) {
       return {
         ok: false,
