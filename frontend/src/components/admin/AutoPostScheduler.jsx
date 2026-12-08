@@ -18,9 +18,21 @@ import {
   Link2,
   X,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Check,
   Lock,
-  ArrowUpRight
+  ArrowUpRight,
+  Heart,
+  MessageCircle,
+  Share2,
+  Bookmark,
+  MoreHorizontal,
+  Globe,
+  Repeat2,
+  ThumbsUp,
+  Smartphone,
+  BadgeCheck
 } from 'lucide-react';
 import { getPagePlatform } from './SocialMediaManager';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
@@ -38,6 +50,49 @@ import {
   moveDriveFileToFolder
 } from '../../lib/googleWorkspaceApi';
 import ScheduleDateTimePicker from './ScheduleDateTimePicker';
+import { IPhone17ProMax } from '../ui/apple-iphone-17-pro';
+
+const FRAME_SWATCH = {
+  graphite: '#363839',
+  silver: '#D1D5DB',
+  gold: '#E96A45',
+  blue: '#0066F7'
+};
+
+const POSTS_PER_PAGE = 10;
+
+const buildPreviewImageSources = (url = '', localPreview = '') => {
+  const sources = [];
+  if (localPreview && String(localPreview).trim()) {
+    sources.push(String(localPreview).trim());
+  }
+  const cleanUrl = String(url || '').trim();
+  if (cleanUrl) {
+    const gId = extractGoogleId(cleanUrl);
+    const isDrive = /drive\.google\.com/i.test(cleanUrl) || Boolean(gId && !/^https?:\/\//i.test(cleanUrl));
+    if (gId && isDrive) {
+      sources.push(`https://lh3.googleusercontent.com/d/${gId}=w1000`);
+      sources.push(`https://drive.google.com/thumbnail?id=${gId}&sz=w1000`);
+      sources.push(`https://drive.google.com/uc?export=view&id=${gId}`);
+    } else {
+      sources.push(cleanUrl);
+    }
+  }
+  return [...new Set(sources)];
+};
+
+const renderCaptionHashtags = (text = '', tagClass = 'text-sky-600') => {
+  const parts = String(text || '').split(/(#[a-zA-Z0-9_]+)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('#') ? (
+      <span key={idx} className={`font-medium ${tagClass}`}>
+        {part}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+};
 
 export default function AutoPostScheduler({
   pages = [],
@@ -102,6 +157,9 @@ export default function AutoPostScheduler({
       if (platformDropdownRef.current && !platformDropdownRef.current.contains(ev.target)) {
         setPlatformDropdownOpen(false);
       }
+      if (previewDropdownRef.current && !previewDropdownRef.current.contains(ev.target)) {
+        setPreviewDropdownOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
@@ -112,6 +170,37 @@ export default function AutoPostScheduler({
   const [toastMsg, setToastMsg] = useState('');
   const [warnMsg, setWarnMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  /* Mobile Preview & Scheduled/Published Posts Modal States */
+  const [previewPlatform, setPreviewPlatform] = useState('instagram');
+  const [previewDropdownOpen, setPreviewDropdownOpen] = useState(false);
+  const previewDropdownRef = useRef(null);
+  const [dynamicIslandSize, setDynamicIslandSize] = useState('default');
+  const [frameColor, setFrameColor] = useState('graphite');
+  const [previewImgIdx, setPreviewImgIdx] = useState(0);
+  const [driveBlobUrl, setDriveBlobUrl] = useState('');
+  const [postsModalOpen, setPostsModalOpen] = useState(false);
+  const [postsPage, setPostsPage] = useState(1);
+
+  const cycleDynamicIsland = () => {
+    const sizes = ['default', 'expanded', 'large', 'ultra'];
+    const currentIndex = sizes.indexOf(dynamicIslandSize);
+    setDynamicIslandSize(sizes[(currentIndex + 1) % sizes.length]);
+  };
+
+  useEffect(() => {
+    const totalPgs = Math.max(1, Math.ceil(posts.length / POSTS_PER_PAGE));
+    if (postsPage > totalPgs) setPostsPage(totalPgs);
+  }, [posts.length, postsPage]);
+
+  useEffect(() => {
+    if (!postsModalOpen) return undefined;
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') setPostsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [postsModalOpen]);
 
   /* Google OAuth Session (Managed in Google Drive & AI Keys tab) */
   const userId = userProfile?.id || 'default';
@@ -799,23 +888,88 @@ export default function AutoPostScheduler({
     setTimeout(() => setToastMsg(''), 3000);
   };
 
+  /* Live Preview Data: shows current draft while composing, or Latest Post automatically */
+  const hasDraftContent = Boolean(title.trim() || caption.trim() || mediaUrl.trim() || uploadedFilePreview);
+  const latestPost = posts[0] || null;
+  const showingLatestPost = !hasDraftContent && Boolean(latestPost);
+  const previewPost = showingLatestPost
+    ? {
+        title: latestPost.title || 'Social Media Post',
+        caption: latestPost.caption || '',
+        mediaUrl: latestPost.mediaUrl || '',
+        localPreview: '',
+        scheduledAt: latestPost.scheduledAt || '',
+        status: latestPost.status || 'Scheduled in Sheet',
+        isPlaceholder: false
+      }
+    : {
+        title: title.trim() || 'Campaign / Post Title',
+        caption: caption.trim() || 'Write your caption & hashtags on the left to preview how your post will appear across Instagram, Facebook, and LinkedIn.',
+        mediaUrl: mediaUrl.trim(),
+        localPreview: uploadedFilePreview,
+        scheduledAt: publishMode === 'schedule' ? formatBdSheetDateTime(scheduledAt) : '',
+        status: publishMode === 'now' ? 'Live Draft' : 'Scheduled Draft',
+        isPlaceholder: !hasDraftContent
+      };
+
+  const previewImgCandidates = buildPreviewImageSources(previewPost.mediaUrl, previewPost.localPreview);
+  const previewDriveId = extractGoogleId(previewPost.mediaUrl || '');
+  const activePreviewImg = driveBlobUrl || previewImgCandidates[previewImgIdx] || '';
+
+  useEffect(() => {
+    setPreviewImgIdx(0);
+    setDriveBlobUrl('');
+  }, [previewPost.mediaUrl, previewPost.localPreview]);
+
+  /* Fallback: if public Drive CDN URLs fail, fetch binary with live OAuth token into an object URL */
+  useEffect(() => {
+    const token = googleSession?.accessToken || getSavedGoogleSession(userId)?.accessToken;
+    const isDrive = previewDriveId && /drive\.google\.com/i.test(previewPost.mediaUrl || '');
+    if (!isDrive || !token || previewPost.localPreview) return undefined;
+    if (previewImgIdx < previewImgCandidates.length) return undefined;
+
+    let cancelled = false;
+    let createdUrl = '';
+    fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(previewDriveId)}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!cancelled && blob) {
+          createdUrl = URL.createObjectURL(blob);
+          setDriveBlobUrl(createdUrl);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [previewImgIdx, previewImgCandidates.length, previewDriveId, previewPost.mediaUrl, previewPost.localPreview, googleSession, userId]);
+
+  const bdShiftNow = new Date(Date.now() + 6 * 3600 * 1000);
+  const bdH12 = bdShiftNow.getUTCHours() % 12 === 0 ? 12 : bdShiftNow.getUTCHours() % 12;
+  const bdNowClock = `${bdH12}:${String(bdShiftNow.getUTCMinutes()).padStart(2, '0')}`;
+
+  const igHandle = (igConnected[0]?.page_name || fbConnected[0]?.page_name || 'autoreply_brand')
+    .replace(/\s+/g, '_')
+    .toLowerCase();
+  const fbPageTitle = fbConnected[0]?.page_name || 'Your Business Page';
+  const liCompanyName = liConnected[0]?.page_name || fbConnected[0]?.page_name || 'Your Company Page';
+
+  const totalPostPages = Math.max(1, Math.ceil(posts.length / POSTS_PER_PAGE));
+  const paginatedPosts = posts.slice((postsPage - 1) * POSTS_PER_PAGE, postsPage * POSTS_PER_PAGE);
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2.5">
-            <h2 className="text-2xl font-bold text-white tracking-tight">Auto Post &amp; Content Scheduler</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-              Drive &rarr; Sheet &rarr; FB • IG • LinkedIn
-            </span>
-          </div>
-          <p className="text-sm text-slate-400 mt-1">
-            Upload photos from your PC directly to Google Drive, auto-paste the Drive link into your Google Sheet, and publish across Facebook, Instagram, and LinkedIn.
-          </p>
+          <h2 className="text-2xl font-bold text-white tracking-tight">Auto Post &amp; Content Scheduler</h2>
         </div>
 
-        {/* Connection Status Badges (Managed in Google Drive & AI Keys tab) */}
+        {/* Connection Status Badges, Manage Drive & Sheet + Scheduled & Published Posts Modal Trigger */}
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center space-x-1.5 ${
             googleSheetLink.trim()
@@ -843,12 +997,23 @@ export default function AutoPostScheduler({
             <button
               type="button"
               onClick={onOpenIntegrations}
-              className="px-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-slate-700 text-[11px] font-bold inline-flex items-center space-x-1 transition"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-slate-700 text-[11px] font-bold inline-flex items-center space-x-1 transition"
             >
               <span>Manage Drive &amp; Sheet</span>
               <ArrowUpRight className="w-3 h-3" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setPostsPage(1);
+              setPostsModalOpen(true);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 text-[11px] font-bold inline-flex items-center space-x-1.5 transition"
+          >
+            <CalendarClock className="w-3.5 h-3.5 text-indigo-400" />
+            <span>Scheduled &amp; Published Posts ({posts.length})</span>
+          </button>
         </div>
       </div>
 
@@ -1152,35 +1317,463 @@ export default function AutoPostScheduler({
             </form>
           </div>
 
-          {/* Right 7 Cols: Scheduled & Published Posts List */}
-          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden self-start">
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                <CalendarClock className="w-4 h-4 text-indigo-400" />
-                <span>Scheduled &amp; Published Posts ({posts.length})</span>
-              </h3>
-              <span className="text-[11px] text-slate-400">
-                {googleSheetLink ? 'Connected to Google Sheet' : 'Local Queue Active'}
-              </span>
+          {/* Right 7 Cols: Mobile Feed Live Preview Panel (iPhone 17 Pro Max) */}
+          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 self-start">
+            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
+              {/* Left Sidebar Controls: 1. Post Preview Title -> 2. Platform Dropdown -> 3. Vertical Color Dock */}
+              <div className="w-full sm:w-44 shrink-0 space-y-4">
+                {/* 1st: Post Preview Title */}
+                <div className="flex items-center space-x-2">
+                  <Smartphone className="w-4 h-4 text-indigo-400 shrink-0" />
+                  <h3 className="text-base font-bold text-white tracking-tight">Post Preview</h3>
+                </div>
+
+                {/* 2nd: Platform Selector Dropdown */}
+                <div ref={previewDropdownRef} className="relative">
+                  {(() => {
+                    const PLAT_META = {
+                      instagram: { label: 'Instagram', icon: Instagram, color: 'text-pink-400' },
+                      facebook: { label: 'Facebook', icon: Facebook, color: 'text-blue-400' },
+                      linkedin: { label: 'LinkedIn', icon: Linkedin, color: 'text-sky-400' }
+                    };
+                    const cur = PLAT_META[previewPlatform] || PLAT_META.instagram;
+                    const CurIcon = cur.icon;
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDropdownOpen((o) => !o)}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-indigo-500/60 text-xs font-bold text-white flex items-center justify-between transition"
+                        >
+                          <span className="flex items-center space-x-2">
+                            <CurIcon className={`w-4 h-4 ${cur.color}`} />
+                            <span>{cur.label}</span>
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 transition-transform ${
+                              previewDropdownOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {previewDropdownOpen && (
+                          <div className="absolute z-30 mt-1.5 w-full rounded-xl bg-slate-950 border border-slate-700 shadow-2xl overflow-hidden divide-y divide-slate-800/80">
+                            {Object.entries(PLAT_META).map(([platId, info]) => {
+                              const PlatIcon = info.icon;
+                              const isActive = previewPlatform === platId;
+                              return (
+                                <button
+                                  key={platId}
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewPlatform(platId);
+                                    setPreviewDropdownOpen(false);
+                                  }}
+                                  className={`w-full px-3.5 py-2.5 text-xs flex items-center justify-between transition ${
+                                    isActive
+                                      ? 'bg-indigo-600/20 text-white font-bold'
+                                      : 'text-slate-300 hover:bg-slate-900 font-semibold'
+                                  }`}
+                                >
+                                  <span className="flex items-center space-x-2">
+                                    <PlatIcon className={`w-4 h-4 ${info.color}`} />
+                                    <span>{info.label}</span>
+                                  </span>
+                                  {isActive && <Check className="w-3.5 h-3.5 text-indigo-400" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+
+                {/* 3rd: Vertical Frame Color Swatch Stack */}
+                <div
+                  className="inline-flex sm:flex flex-row sm:flex-col items-center sm:items-start gap-2.5 p-3 rounded-2xl bg-slate-950 border border-slate-800"
+                  title="Select iPhone frame finish"
+                >
+                  {Object.entries(FRAME_SWATCH).map(([colorKey, hex]) => {
+                    const isSelected = frameColor === colorKey;
+                    const labelMap = {
+                      graphite: 'Graphite',
+                      silver: 'Silver',
+                      gold: 'Desert Gold',
+                      blue: 'Pacific Blue'
+                    };
+                    return (
+                      <button
+                        key={colorKey}
+                        type="button"
+                        onClick={() => setFrameColor(colorKey)}
+                        aria-label={`Select ${labelMap[colorKey] || colorKey} frame`}
+                        className={`flex items-center space-x-2.5 px-2 py-1 rounded-xl w-full transition ${
+                          isSelected ? 'bg-slate-800/90 text-white' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-5 h-5 rounded-full border shrink-0 transition-transform ${
+                            isSelected ? 'scale-110 border-white ring-2 ring-indigo-500/50' : 'border-slate-700'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                        <span className="hidden sm:inline text-[11px] font-semibold">
+                          {labelMap[colorKey] || colorKey}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right Center: iPhone 17 Pro Max Hardware Mockup */}
+              <div className="flex-1 flex justify-center w-full">
+                <IPhone17ProMax
+                  batteryLevel={94}
+                  dynamicIslandSize={dynamicIslandSize}
+                  frameColor={frameColor}
+                  onDynamicIslandTap={cycleDynamicIsland}
+                  signalStrength={3}
+                  time={bdNowClock}
+                >
+                  {previewPlatform === 'instagram' && (
+                    <div className="flex flex-1 flex-col bg-white text-slate-900">
+                      {/* Instagram Top Bar */}
+                      <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2">
+                        <span className="font-serif text-[16px] font-bold italic tracking-tight text-slate-900">
+                          Instagram
+                        </span>
+                        <div className="flex items-center space-x-3 text-slate-800">
+                          <Heart className="h-4 w-4" />
+                          <MessageCircle className="h-4 w-4" />
+                        </div>
+                      </div>
+
+                      {/* Instagram Author Header */}
+                      <div className="flex items-center justify-between px-3 py-2">
+                        <div className="flex items-center space-x-2">
+                          <div className="h-7 w-7 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600 p-[1.5px]">
+                            <div className="flex h-full w-full items-center justify-center rounded-full bg-white text-[10px] font-black text-pink-600">
+                              {igHandle.slice(0, 1).toUpperCase()}
+                            </div>
+                          </div>
+                          <div className="leading-tight">
+                            <div className="flex items-center space-x-1">
+                              <span className="text-[11px] font-bold text-slate-900">{igHandle}</span>
+                              <BadgeCheck className="h-3 w-3 text-sky-500" />
+                            </div>
+                            {previewPost.title && (
+                              <p className="text-[9px] text-slate-500 truncate max-w-[160px]">{previewPost.title}</p>
+                            )}
+                          </div>
+                        </div>
+                        <MoreHorizontal className="h-4 w-4 text-slate-600" />
+                      </div>
+
+                      {/* Instagram Square Media */}
+                      <div className="relative aspect-square w-full bg-slate-100 flex items-center justify-center overflow-hidden">
+                        {activePreviewImg ? (
+                          <img
+                            src={activePreviewImg}
+                            alt={previewPost.title || 'Instagram post preview'}
+                            referrerPolicy="no-referrer"
+                            onError={() => {
+                              setPreviewImgIdx((prev) => prev + 1);
+                            }}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center space-y-1.5 text-slate-400 p-4 text-center">
+                            <ImageIcon className="h-8 w-8 text-slate-300" />
+                            <span className="text-[10px] font-medium">Upload or link an image to preview on Instagram</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Instagram Action Row */}
+                      <div className="flex items-center justify-between px-3 py-2 text-slate-900">
+                        <div className="flex items-center space-x-3">
+                          <Heart className="h-[18px] w-[18px] text-rose-500 fill-rose-500" />
+                          <MessageCircle className="h-[18px] w-[18px]" />
+                          <Send className="h-[18px] w-[18px]" />
+                        </div>
+                        <Bookmark className="h-[18px] w-[18px]" />
+                      </div>
+
+                      {/* Instagram Likes + Caption */}
+                      <div className="space-y-1 px-3 pb-4 text-[11px] leading-snug">
+                        <p className="font-bold text-slate-900">1,284 likes</p>
+                        <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                          <span className="mr-1.5 font-bold text-slate-900">{igHandle}</span>
+                          {renderCaptionHashtags(previewPost.caption, 'text-sky-600')}
+                        </p>
+                        <p className="pt-1 text-[9px] font-medium uppercase tracking-wide text-slate-400">
+                          {previewPost.scheduledAt ? formatBdUiDisplay(previewPost.scheduledAt) : 'Just now'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {previewPlatform === 'facebook' && (
+                    <div className="flex flex-1 flex-col bg-slate-100 text-slate-900">
+                      {/* Facebook Top Bar */}
+                      <div className="flex items-center justify-between bg-white px-3.5 py-2 border-b border-slate-200">
+                        <span className="text-[16px] font-extrabold tracking-tight text-[#1877F2]">
+                          facebook
+                        </span>
+                        <div className="flex items-center space-x-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-700">
+                            <Plus className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-700">
+                            <MessageCircle className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Facebook Post Card */}
+                      <div className="mt-1.5 bg-white pb-2 shadow-xs">
+                        {/* Author Header */}
+                        <div className="flex items-center justify-between px-3 pt-2.5 pb-1.5">
+                          <div className="flex items-center space-x-2">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1877F2] text-xs font-black text-white">
+                              {fbPageTitle.slice(0, 1).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="flex items-center space-x-1">
+                                <span className="text-[11px] font-bold text-slate-900">{fbPageTitle}</span>
+                                <BadgeCheck className="h-3 w-3 text-[#1877F2]" />
+                              </div>
+                              <div className="flex items-center space-x-1 text-[9px] text-slate-500">
+                                <span>
+                                  {previewPost.scheduledAt ? formatBdUiDisplay(previewPost.scheduledAt) : 'Just now'}
+                                </span>
+                                <span>•</span>
+                                <Globe className="h-2.5 w-2.5" />
+                              </div>
+                            </div>
+                          </div>
+                          <MoreHorizontal className="h-4 w-4 text-slate-500" />
+                        </div>
+
+                        {/* Facebook Caption Above Media */}
+                        <div className="px-3 pb-2 text-[11px] leading-relaxed">
+                          {previewPost.title && !previewPost.isPlaceholder && (
+                            <p className="font-bold text-slate-900 mb-0.5">{previewPost.title}</p>
+                          )}
+                          <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                            {renderCaptionHashtags(previewPost.caption, 'text-[#1877F2]')}
+                          </p>
+                        </div>
+
+                        {/* Facebook Edge-to-Edge Media */}
+                        {activePreviewImg ? (
+                          <div className="w-full max-h-[260px] bg-slate-100 overflow-hidden">
+                            <img
+                              src={activePreviewImg}
+                              alt={previewPost.title || 'Facebook post preview'}
+                              referrerPolicy="no-referrer"
+                              onError={() => {
+                                setPreviewImgIdx((prev) => prev + 1);
+                              }}
+                              className="w-full max-h-[260px] object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="mx-3 mb-2 rounded-xl bg-gradient-to-br from-[#1877F2]/10 to-indigo-500/10 border border-slate-200 p-6 text-center text-[10px] text-slate-500">
+                            <ImageIcon className="h-6 w-6 mx-auto mb-1 text-[#1877F2]/60" />
+                            Text-only or photo post preview
+                          </div>
+                        )}
+
+                        {/* Facebook Reaction Counts */}
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-[10px] text-slate-500">
+                          <div className="flex items-center space-x-1">
+                            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#1877F2] text-white text-[8px]">
+                              👍
+                            </span>
+                            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white text-[8px] -ml-1.5">
+                              ❤️
+                            </span>
+                            <span className="pl-0.5 font-medium">248</span>
+                          </div>
+                          <span>18 comments • 9 shares</span>
+                        </div>
+
+                        {/* Facebook Action Buttons */}
+                        <div className="grid grid-cols-3 pt-1.5 text-[10px] font-semibold text-slate-600">
+                          <div className="flex items-center justify-center space-x-1 py-1">
+                            <ThumbsUp className="h-3.5 w-3.5 text-[#1877F2]" />
+                            <span className="text-[#1877F2]">Like</span>
+                          </div>
+                          <div className="flex items-center justify-center space-x-1 py-1">
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Comment</span>
+                          </div>
+                          <div className="flex items-center justify-center space-x-1 py-1">
+                            <Share2 className="h-3.5 w-3.5" />
+                            <span>Share</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {previewPlatform === 'linkedin' && (
+                    <div className="flex flex-1 flex-col bg-[#F3F2EF] text-slate-900">
+                      {/* LinkedIn Mobile Header */}
+                      <div className="flex items-center space-x-2 bg-white px-3 py-2 border-b border-slate-200">
+                        <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#0A66C2] text-[10px] font-bold text-white">
+                          {liCompanyName.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="flex-1 rounded bg-[#EDF3F8] px-2.5 py-1 text-[10px] font-medium text-slate-500">
+                          Search LinkedIn
+                        </div>
+                        <MessageCircle className="h-4 w-4 text-slate-600" />
+                      </div>
+
+                      {/* LinkedIn Feed Card */}
+                      <div className="mt-1.5 bg-white pb-2 shadow-xs">
+                        <div className="flex items-start justify-between px-3 pt-2.5 pb-1.5">
+                          <div className="flex items-center space-x-2">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-gradient-to-br from-[#0A66C2] to-sky-700 text-xs font-black text-white">
+                              {liCompanyName.slice(0, 1).toUpperCase()}
+                            </div>
+                            <div>
+                              <p className="text-[11px] font-bold text-slate-900 leading-tight">{liCompanyName}</p>
+                              <p className="text-[9px] text-slate-500">1,420 followers</p>
+                              <div className="flex items-center space-x-1 text-[9px] text-slate-500">
+                                <span>
+                                  {previewPost.scheduledAt ? formatBdUiDisplay(previewPost.scheduledAt) : '1m'}
+                                </span>
+                                <span>•</span>
+                                <Globe className="h-2.5 w-2.5" />
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#0A66C2]">+ Follow</span>
+                        </div>
+
+                        {/* LinkedIn Headline + Body */}
+                        <div className="px-3 pb-2 text-[11px] leading-relaxed">
+                          {previewPost.title && !previewPost.isPlaceholder && (
+                            <p className="font-bold text-slate-900 mb-0.5">{previewPost.title}</p>
+                          )}
+                          <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                            {renderCaptionHashtags(previewPost.caption, 'text-[#0A66C2]')}
+                          </p>
+                        </div>
+
+                        {/* LinkedIn Media Container */}
+                        {activePreviewImg ? (
+                          <div className="w-full max-h-[245px] bg-slate-100 border-y border-slate-200 overflow-hidden">
+                            <img
+                              src={activePreviewImg}
+                              alt={previewPost.title || 'LinkedIn post preview'}
+                              referrerPolicy="no-referrer"
+                              onError={() => {
+                                setPreviewImgIdx((prev) => prev + 1);
+                              }}
+                              className="w-full max-h-[245px] object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50 p-5 text-center text-[10px] text-slate-500">
+                            <ImageIcon className="h-6 w-6 mx-auto mb-1 text-[#0A66C2]/60" />
+                            LinkedIn post preview ready
+                          </div>
+                        )}
+
+                        {/* LinkedIn Reactions */}
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[9px] text-slate-500">
+                          <span>👍 👏 💡 194</span>
+                          <span>12 comments • 4 reposts</span>
+                        </div>
+
+                        {/* LinkedIn Bottom Action Bar */}
+                        <div className="grid grid-cols-4 pt-1.5 text-[9px] font-semibold text-slate-600">
+                          <div className="flex flex-col items-center space-y-0.5 py-0.5">
+                            <ThumbsUp className="h-3.5 w-3.5" />
+                            <span>Like</span>
+                          </div>
+                          <div className="flex flex-col items-center space-y-0.5 py-0.5">
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Comment</span>
+                          </div>
+                          <div className="flex flex-col items-center space-y-0.5 py-0.5">
+                            <Repeat2 className="h-3.5 w-3.5" />
+                            <span>Repost</span>
+                          </div>
+                          <div className="flex flex-col items-center space-y-0.5 py-0.5">
+                            <Send className="h-3.5 w-3.5" />
+                            <span>Send</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </IPhone17ProMax>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      {/* Scheduled & Published Posts Paginated Pop-Up Modal */}
+      {postsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setPostsModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scheduled and Published Posts"
+        >
+          <div
+            className="w-full max-w-3xl rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <CalendarClock className="w-5 h-5 text-indigo-400" />
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Scheduled &amp; Published Posts ({posts.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {googleSheetLink ? 'Connected to Google Sheet' : 'Local Queue Active'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPostsModalOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {posts.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
-                <CalendarClock className="w-10 h-10 text-slate-600 mx-auto" />
-                <p className="text-sm font-bold text-slate-300">No Scheduled Posts Yet</p>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Upload a photo from your PC on the left, write your caption, and schedule it directly to your Google Sheet.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-800">
-                {posts.map((post) => (
+            {/* Scrollable Body (max 10 per page) */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-800">
+              {posts.length === 0 ? (
+                <div className="p-12 text-center space-y-2">
+                  <CalendarClock className="w-10 h-10 text-slate-600 mx-auto" />
+                  <p className="text-sm font-bold text-slate-300">No Scheduled Posts Yet</p>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Upload a photo from your PC, write your caption, and schedule or publish directly.
+                  </p>
+                </div>
+              ) : (
+                paginatedPosts.map((post) => (
                   <div key={post.id} className="p-5 space-y-3 hover:bg-slate-800/30 transition">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center space-x-2">
-                          <h4 className="text-sm font-bold text-white">{post.title}</h4>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          <h4 className="text-sm font-bold text-white truncate">{post.title}</h4>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                             post.status === 'Published'
                               ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                               : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
@@ -1240,11 +1833,58 @@ export default function AutoPostScheduler({
                       </span>
                     </div>
                   </div>
-                ))}
+                ))
+              )}
+            </div>
+
+            {/* Modal Pagination Footer (10 per page) */}
+            {posts.length > 0 && (
+              <div className="px-6 py-3.5 border-t border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <span className="text-[11px] text-slate-400">
+                  Showing {(postsPage - 1) * POSTS_PER_PAGE + 1} to {Math.min(postsPage * POSTS_PER_PAGE, posts.length)} of {posts.length} posts
+                </span>
+
+                <div className="flex items-center space-x-1.5">
+                  <button
+                    type="button"
+                    disabled={postsPage <= 1}
+                    onClick={() => setPostsPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+
+                  {Array.from({ length: totalPostPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setPostsPage(pageNum)}
+                      className={`w-7 h-7 rounded-lg text-xs font-bold transition ${
+                        postsPage === pageNum
+                          ? 'bg-indigo-600 text-white shadow shadow-indigo-600/30'
+                          : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+
+                  <button
+                    type="button"
+                    disabled={postsPage >= totalPostPages}
+                    onClick={() => setPostsPage((p) => Math.min(totalPostPages, p + 1))}
+                    className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
         </div>
+      )}
     </div>
   );
 }
