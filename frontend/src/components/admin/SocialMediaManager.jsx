@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Facebook, 
   Instagram, 
@@ -24,10 +24,13 @@ import {
   RefreshCw,
   Check,
   Bot,
-  CalendarClock
+  CalendarClock,
+  LogIn
 } from 'lucide-react';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
 import { verifyMetaPageToken } from '../../lib/metaValidator';
+import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import { startSocialOAuthPopup } from '../../lib/socialOAuth';
 
 /* Helper to determine social platform from a business_pages row */
 export const getPagePlatform = (page) => {
@@ -84,6 +87,55 @@ export default function SocialMediaManager({
   const [pageName, setPageName] = useState('');
   const [pageAccessToken, setPageAccessToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('socialsaas_secret');
+
+  /* 1-Click OAuth States (Master App IDs & Webhook loaded safely without secrets) */
+  const [masterOAuthCfg, setMasterOAuthCfg] = useState({
+    metaAppId: '',
+    linkedinClientId: '',
+    webhookUrl: 'https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post',
+    verifyToken: 'socialsaas_secret'
+  });
+  const [oauthLoading, setOauthLoading] = useState(false);
+  const [oauthError, setOauthError] = useState('');
+  const [oauthDiscovered, setOauthDiscovered] = useState([]);
+  const [oauthSelectedIds, setOauthSelectedIds] = useState([]);
+  const [includeLinkedInOrgScope, setIncludeLinkedInOrgScope] = useState(false);
+
+  useEffect(() => {
+    const loadPublicOAuthConfig = async () => {
+      if (!isSupabaseConfigured()) return;
+      try {
+        const { data } = await supabase
+          .from('platform_settings')
+          .select('setting_key, setting_value')
+          .in('setting_key', ['meta_app_id', 'linkedin_client_id', 'autopost_webhook_url', 'verify_token']);
+        if (Array.isArray(data) && data.length > 0) {
+          const map = {};
+          data.forEach((r) => {
+            map[r.setting_key] = r.setting_value;
+          });
+          setMasterOAuthCfg((prev) => ({
+            metaAppId: (map.meta_app_id || '').trim() || prev.metaAppId,
+            linkedinClientId: (map.linkedin_client_id || '').trim() || prev.linkedinClientId,
+            webhookUrl: (map.autopost_webhook_url || '').trim() || prev.webhookUrl,
+            verifyToken: (map.verify_token || '').trim() || prev.verifyToken
+          }));
+        }
+      } catch {
+        /* ignore fetch error */
+      }
+    };
+    loadPublicOAuthConfig();
+  }, []);
+
+  useEffect(() => {
+    if (!showAddForm) return undefined;
+    const onKeyDown = (ev) => {
+      if (ev.key === 'Escape') handleCancelForm();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAddForm]);
 
   /* Quota and Expiry Calculations */
   const rawPlanTier = (userProfile?.plan_tier || 'free').toLowerCase();
@@ -225,10 +277,97 @@ export default function SocialMediaManager({
     setPageId('');
     setPageName('');
     setPageAccessToken('');
-    setVerifyToken('socialsaas_secret');
+    setVerifyToken(masterOAuthCfg.verifyToken || 'socialsaas_secret');
     setMetaResult(null);
     setShowAddForm(false);
     setErrorMsg('');
+    setOauthError('');
+    setOauthDiscovered([]);
+    setOauthSelectedIds([]);
+  };
+
+  const handleStartOAuthSignIn = async () => {
+    setOauthError('');
+    setErrorMsg('');
+    setOauthDiscovered([]);
+    setOauthSelectedIds([]);
+    setOauthLoading(true);
+    try {
+      const res = await startSocialOAuthPopup({
+        platform: selectedPlatform,
+        metaAppId: masterOAuthCfg.metaAppId,
+        linkedinClientId: masterOAuthCfg.linkedinClientId,
+        includeLinkedInOrgScope,
+        webhookUrl: masterOAuthCfg.webhookUrl,
+        userId: userProfile?.id || '',
+        verifyToken: verifyToken.trim() || masterOAuthCfg.verifyToken || 'socialsaas_secret'
+      });
+
+      const rawAccounts = Array.isArray(res.accounts) ? res.accounts : [];
+      if (rawAccounts.length === 0) {
+        setOauthError(
+          `Sign-in succeeded, but no ${currentPlatformMeta.name} accounts/pages were returned. Ensure your account manages a Page or Business Account with the requested permissions.`
+        );
+        return;
+      }
+
+      /* Filter to matching platform first (keep any companion IG accounts available under Instagram tab too) */
+      const matching = rawAccounts.filter((acc) => {
+        const p = String(acc.platform || '').toLowerCase();
+        if (selectedPlatform === 'facebook') return p === 'facebook' || p === 'instagram';
+        return p === selectedPlatform;
+      });
+      const list = matching.length > 0 ? matching : rawAccounts;
+      setOauthDiscovered(list);
+      setOauthSelectedIds(list.slice(0, isUnlimited ? list.length : Math.max(1, maxPages - currentCount)).map((a) => `${a.platform}:${a.page_id}`));
+    } catch (err) {
+      setOauthError(err.message || `Could not sign in with ${currentPlatformMeta.name}.`);
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
+  const toggleOAuthAccount = (compoundKey) => {
+    setOauthSelectedIds((prev) =>
+      prev.includes(compoundKey) ? prev.filter((k) => k !== compoundKey) : [...prev, compoundKey]
+    );
+  };
+
+  const handleSaveSelectedOAuthAccounts = async () => {
+    const selectedItems = oauthDiscovered.filter((acc) =>
+      oauthSelectedIds.includes(`${acc.platform}:${acc.page_id}`)
+    );
+    if (selectedItems.length === 0) {
+      setOauthError('Please select at least one discovered account to connect.');
+      return;
+    }
+
+    const existingIds = new Set(pages.map((p) => String(p.page_id)));
+    const newAdditions = selectedItems.filter((a) => !existingIds.has(String(a.page_id))).length;
+    if (!isUnlimited && currentCount + newAdditions > maxPages) {
+      setOauthError(`Plan Quota Exceeded: You can connect at most ${maxPages} total channel(s) on ${planTier}. Deselect extra accounts or upgrade.`);
+      return;
+    }
+
+    setLoading(true);
+    setOauthError('');
+    try {
+      for (const acc of selectedItems) {
+        await onSavePage({
+          page_id: String(acc.page_id).trim(),
+          page_name: String(acc.page_name || `My ${acc.platform || currentPlatformMeta.name} Account`).trim(),
+          page_access_token: String(acc.page_access_token).trim(),
+          verify_token: String(acc.verify_token || `${currentPlatformMeta.prefix}:${masterOAuthCfg.verifyToken || 'socialsaas_secret'}`),
+          is_active: true
+        });
+      }
+      setSuccessMsg(`Connected ${selectedItems.length} ${currentPlatformMeta.name} account(s) via 1-Click OAuth and synced with n8n!`);
+      handleCancelForm();
+    } catch (err) {
+      setOauthError(err.message || 'Failed to save OAuth account(s).');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleOpenAdd = () => {
@@ -272,8 +411,13 @@ export default function SocialMediaManager({
         }
       } else {
         const res = await verifyMetaPageToken(pageId.trim(), pageAccessToken.trim());
-        setMetaResult(res);
-        if (res.success && res.pageName && !pageName) {
+        const isOk = Boolean(res.success ?? res.valid);
+        setMetaResult({
+          success: isOk,
+          pageName: res.pageName,
+          error: !isOk ? (res.error || res.message || 'Verification failed') : ''
+        });
+        if (isOk && res.pageName && !pageName) {
           setPageName(res.pageName);
         }
       }
@@ -298,9 +442,14 @@ export default function SocialMediaManager({
         }));
       } else {
         const res = await verifyMetaPageToken(page.page_id, page.page_access_token);
+        const isOk = Boolean(res.success ?? res.valid);
         setCardCheckResults(prev => ({
           ...prev,
-          [page.page_id]: res
+          [page.page_id]: {
+            success: isOk,
+            pageName: res.pageName,
+            error: !isOk ? (res.error || res.message || 'Invalid Token') : ''
+          }
         }));
       }
     } catch (err) {
@@ -705,135 +854,296 @@ export default function SocialMediaManager({
         </div>
       )}
 
-      {/* ADD / EDIT CREDENTIALS FORM FOR SELECTED PLATFORM */}
+      {/* ADD / EDIT CREDENTIALS POP-UP MODAL FOR SELECTED PLATFORM (1-Click Sign In + Custom Credentials) */}
       {showAddForm && (
-        <div className="p-6 rounded-2xl bg-slate-900 border border-indigo-500/30 shadow-xl">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-base font-bold text-white flex items-center space-x-2">
-              <PlatformIcon className={`w-5 h-5 ${currentPlatformMeta.color}`} />
-              <span>
-                {editingPageId 
-                  ? `Edit ${currentPlatformMeta.name} Account Credentials` 
-                  : `Connect New ${currentPlatformMeta.name} Account`}
-              </span>
-            </h3>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 font-medium border border-indigo-500/30">
-              {currentPlatformMeta.workflows}
-            </span>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                  {currentPlatformMeta.nameLabel}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder={currentPlatformMeta.namePlaceholder}
-                  value={pageName}
-                  onChange={(e) => setPageName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 transition"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                  {currentPlatformMeta.idLabel}
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={!!editingPageId}
-                  placeholder={currentPlatformMeta.idPlaceholder}
-                  value={pageId}
-                  onChange={(e) => setPageId(e.target.value)}
-                  className={`w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition ${
-                    editingPageId ? 'opacity-60 cursor-not-allowed' : ''
-                  }`}
-                />
-                {editingPageId && (
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Account ID is the unique database key and cannot be altered while editing.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  {currentPlatformMeta.tokenLabel}
-                </label>
-                <button
-                  type="button"
-                  onClick={handleTestTokenInForm}
-                  disabled={metaChecking || !pageAccessToken.trim() || !pageId.trim()}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-white text-xs font-semibold border border-indigo-500/20 disabled:opacity-50 transition"
-                >
-                  <RefreshCw className={`w-3 h-3 ${metaChecking ? 'animate-spin' : ''}`} />
-                  <span>{metaChecking ? 'Verifying...' : 'Verify Credentials'}</span>
-                </button>
-              </div>
-              <textarea
-                required
-                rows={3}
-                placeholder={currentPlatformMeta.tokenPlaceholder}
-                value={pageAccessToken}
-                onChange={(e) => setPageAccessToken(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500 transition"
-              />
-              <div className="flex items-center justify-between mt-1 text-[11px]">
-                <span className="text-slate-500">
-                  Synced directly with n8n backend workflows via encrypted Supabase connection.
-                </span>
-                {metaResult && (
-                  <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-md font-medium border ${
-                    metaResult.success
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                  }`}>
-                    {metaResult.success ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
-                    <span>{metaResult.success ? `Verified: ${metaResult.pageName || 'Token Active'}` : metaResult.error}</span>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={handleCancelForm}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Connect ${currentPlatformMeta.name} Account`}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-indigo-500/35 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 shrink-0">
+              <div className="flex items-center space-x-2.5">
+                <div className={`w-8 h-8 rounded-lg ${currentPlatformMeta.bg} flex items-center justify-center`}>
+                  <PlatformIcon className={`w-4 h-4 ${currentPlatformMeta.color}`} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white leading-tight">
+                    {editingPageId
+                      ? `Edit ${currentPlatformMeta.name} Account Credentials`
+                      : `Connect New ${currentPlatformMeta.name} Account`}
+                  </h3>
+                  <span className="text-[11px] text-indigo-300 font-medium">
+                    {currentPlatformMeta.workflows}
                   </span>
-                )}
+                </div>
               </div>
-            </div>
-
-            {selectedPlatform !== 'linkedin' && (
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                  Webhook Verify Token
-                </label>
-                <input
-                  type="text"
-                  value={verifyToken}
-                  onChange={(e) => setVerifyToken(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-                />
-              </div>
-            )}
-
-            <div className="flex justify-end space-x-3 pt-2">
               <button
                 type="button"
                 onClick={handleCancelForm}
-                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold transition"
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                aria-label="Close modal"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className={`px-5 py-2 rounded-xl text-white text-xs font-bold transition shadow-lg disabled:opacity-50 ${currentPlatformMeta.btnBg}`}
-              >
-                {loading 
-                  ? (editingPageId ? 'Updating...' : 'Connecting...') 
-                  : (editingPageId ? `Update ${currentPlatformMeta.name} Account` : `Save & Connect ${currentPlatformMeta.name}`)}
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </form>
+
+            {/* Scrollable Body */}
+            <div className="p-6 overflow-y-auto space-y-6">
+              {/* OPTION 1: 1-Click OAuth Sign In (shown when connecting a new account) */}
+              {!editingPageId && (
+                <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-950 to-indigo-950/30 border border-indigo-500/30 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                          Recommended • 1-Click
+                        </span>
+                        <h4 className="text-sm font-bold text-white">
+                          Sign in with {currentPlatformMeta.name}
+                        </h4>
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {selectedPlatform === 'facebook' &&
+                          'Sign in with Facebook to automatically import your Pages, linked Instagram Business accounts, permanent tokens, and webhooks.'}
+                        {selectedPlatform === 'instagram' &&
+                          'Sign in with Meta (Facebook) to auto-detect and connect your Instagram Business account.'}
+                        {selectedPlatform === 'whatsapp' &&
+                          'Sign in with Meta Business to automatically connect your WhatsApp Cloud API phone number.'}
+                        {selectedPlatform === 'linkedin' &&
+                          'Sign in with LinkedIn to automatically fetch your Author URN and 60-day OAuth Access Token.'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleStartOAuthSignIn}
+                      disabled={oauthLoading || loading}
+                      className={`shrink-0 px-4 py-2.5 rounded-xl text-white text-xs font-bold inline-flex items-center justify-center space-x-2 shadow-lg disabled:opacity-50 transition ${currentPlatformMeta.btnBg}`}
+                    >
+                      {oauthLoading ? (
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <LogIn className="w-4 h-4" />
+                      )}
+                      <span>
+                        {oauthLoading
+                          ? 'Authorizing...'
+                          : selectedPlatform === 'instagram' || selectedPlatform === 'whatsapp'
+                            ? 'Sign in with Meta'
+                            : `Sign in with ${currentPlatformMeta.name}`}
+                      </span>
+                    </button>
+                  </div>
+
+                  {selectedPlatform === 'linkedin' && (
+                    <label className="flex items-center space-x-2 text-[11px] text-slate-300 cursor-pointer select-none pt-1">
+                      <input
+                        type="checkbox"
+                        checked={includeLinkedInOrgScope}
+                        onChange={(e) => setIncludeLinkedInOrgScope(e.target.checked)}
+                        className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                      />
+                      <span>
+                        Also request Company Page scope (<code className="text-sky-300">w_organization_social</code> — enable only if your LinkedIn App has Community Management API approved)
+                      </span>
+                    </label>
+                  )}
+
+                  {oauthError && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-start space-x-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{oauthError}</span>
+                    </div>
+                  )}
+
+                  {oauthDiscovered.length > 0 && (
+                    <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                      <p className="text-xs font-bold text-emerald-300">
+                        Select discovered account(s) to connect ({oauthSelectedIds.length} selected):
+                      </p>
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {oauthDiscovered.map((acc) => {
+                          const compoundKey = `${acc.platform}:${acc.page_id}`;
+                          const checked = oauthSelectedIds.includes(compoundKey);
+                          return (
+                            <label
+                              key={compoundKey}
+                              className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${
+                                checked
+                                  ? 'bg-indigo-600/15 border-indigo-500/50 text-white'
+                                  : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="flex items-center space-x-3 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleOAuthAccount(compoundKey)}
+                                  className="rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-indigo-500"
+                                />
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold truncate">{acc.page_name}</p>
+                                  <p className="text-[10px] font-mono text-slate-400 truncate">
+                                    {String(acc.platform || '').toUpperCase()} • ID: {acc.page_id}
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                                Ready
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleSaveSelectedOAuthAccounts}
+                          disabled={loading || oauthSelectedIds.length === 0}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50 transition inline-flex items-center space-x-1.5"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{loading ? 'Saving...' : `Connect Selected (${oauthSelectedIds.length})`}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Divider between Sign-In and Custom Credentials */}
+              {!editingPageId && (
+                <div className="relative flex items-center">
+                  <div className="flex-grow border-t border-slate-800" />
+                  <span className="px-3 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+                    Or Continue With Custom Credentials
+                  </span>
+                  <div className="flex-grow border-t border-slate-800" />
+                </div>
+              )}
+
+              {/* OPTION 2: Existing Manual Custom Credential Form */}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+                      {currentPlatformMeta.nameLabel}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder={currentPlatformMeta.namePlaceholder}
+                      value={pageName}
+                      onChange={(e) => setPageName(e.target.value)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 transition"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+                      {currentPlatformMeta.idLabel}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={!!editingPageId}
+                      placeholder={currentPlatformMeta.idPlaceholder}
+                      value={pageId}
+                      onChange={(e) => setPageId(e.target.value)}
+                      className={`w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition ${
+                        editingPageId ? 'opacity-60 cursor-not-allowed' : ''
+                      }`}
+                    />
+                    {editingPageId && (
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Account ID is the unique database key and cannot be altered while editing.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                      {currentPlatformMeta.tokenLabel}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleTestTokenInForm}
+                      disabled={metaChecking || !pageAccessToken.trim() || !pageId.trim()}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 hover:text-white text-xs font-semibold border border-indigo-500/20 disabled:opacity-50 transition"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${metaChecking ? 'animate-spin' : ''}`} />
+                      <span>{metaChecking ? 'Verifying...' : 'Verify Credentials'}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    required
+                    rows={3}
+                    placeholder={currentPlatformMeta.tokenPlaceholder}
+                    value={pageAccessToken}
+                    onChange={(e) => setPageAccessToken(e.target.value)}
+                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500 transition"
+                  />
+                  <div className="flex items-center justify-between mt-1 text-[11px]">
+                    <span className="text-slate-500">
+                      Synced directly with n8n backend workflows via encrypted Supabase connection.
+                    </span>
+                    {metaResult && (
+                      <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-md font-medium border ${
+                        metaResult.success
+                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                      }`}>
+                        {metaResult.success ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+                        <span>{metaResult.success ? `Verified: ${metaResult.pageName || 'Token Active'}` : metaResult.error}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {selectedPlatform !== 'linkedin' && (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
+                      Webhook Verify Token
+                    </label>
+                    <input
+                      type="text"
+                      value={verifyToken}
+                      onChange={(e) => setVerifyToken(e.target.value)}
+                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end space-x-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={handleCancelForm}
+                    className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className={`px-5 py-2 rounded-xl text-white text-xs font-bold transition shadow-lg disabled:opacity-50 ${currentPlatformMeta.btnBg}`}
+                  >
+                    {loading
+                      ? (editingPageId ? 'Updating...' : 'Connecting...')
+                      : (editingPageId ? `Update ${currentPlatformMeta.name} Account` : `Save & Connect ${currentPlatformMeta.name}`)}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         </div>
       )}
 
