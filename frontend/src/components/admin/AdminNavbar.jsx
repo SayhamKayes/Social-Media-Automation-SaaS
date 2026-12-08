@@ -47,7 +47,7 @@ export default function AdminNavbar({ user, userProfile = null, onLogout, onGoTo
             <Bot className="w-5 h-5 text-white" />
           </div>
           <span className="font-bold text-white tracking-tight text-lg">
-            AutoReply <span className="text-indigo-400">Dashboard</span>
+            SKz<span className="text-indigo-400">BOT</span> <span className="text-slate-300 font-semibold text-base">Dashboard</span>
           </span>
         </button>
 
