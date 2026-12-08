@@ -60,6 +60,34 @@ const FRAME_SWATCH = {
 };
 
 const POSTS_PER_PAGE = 10;
+const LOCK_TTL_MS = 120000;
+const inFlightPostLocks = new Map();
+
+const acquirePostLock = (key) => {
+  if (!key) return true;
+  const now = Date.now();
+  const memTs = inFlightPostLocks.get(key) || 0;
+  if (now - memTs < LOCK_TTL_MS) return false;
+  try {
+    const stored = Number(localStorage.getItem(`saas_post_lock_${key}`) || 0);
+    if (stored && now - stored < LOCK_TTL_MS) return false;
+    localStorage.setItem(`saas_post_lock_${key}`, String(now));
+  } catch {
+    /* ignore */
+  }
+  inFlightPostLocks.set(key, now);
+  return true;
+};
+
+const releasePostLock = (key) => {
+  if (!key) return;
+  inFlightPostLocks.delete(key);
+  try {
+    localStorage.removeItem(`saas_post_lock_${key}`);
+  } catch {
+    /* ignore */
+  }
+};
 
 const DEFAULT_SAMPLE_CAPTION =
   'Upgrade your daily workflow with our latest Smart Automation Collection. Seamless speed, modern design, and effortless social publishing.\n\n#NewLaunch #SocialAutomation #DigitalGrowth #SmartWorkflow';
@@ -592,6 +620,7 @@ export default function AutoPostScheduler({
 
   const handleCreatePost = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
     setWarnMsg('');
     setToastMsg('');
@@ -626,6 +655,11 @@ export default function AutoPostScheduler({
     }
     if (publishMode === 'now' && selectedPlatforms.includes('instagram') && validPlatforms.includes('instagram') && !mediaUrl.trim()) {
       setErrorMsg('Instagram requires a public Image URL or uploaded Google Drive photo.');
+      return;
+    }
+
+    const submitLockKey = `create_${userId}_${caption.trim().slice(0, 40)}_${extractGoogleId(mediaUrl.trim()) || 'text'}_${publishMode}`;
+    if (!acquirePostLock(submitLockKey)) {
       return;
     }
 
@@ -697,6 +731,7 @@ export default function AutoPostScheduler({
       drive_already_moved: driveAlreadyMoved
     });
     if (!dispatchRes.ok) {
+      releasePostLock(submitLockKey);
       setSubmitting(false);
       setErrorMsg(dispatchRes.error);
       return;
@@ -769,13 +804,50 @@ export default function AutoPostScheduler({
       /* ignore */
     }
     setSubmitting(false);
+    setTimeout(() => releasePostLock(submitLockKey), 8000);
     setTimeout(() => setToastMsg(''), 4500);
   };
 
   const handleTriggerNow = async (post, overrideList = null) => {
+    if (!acquirePostLock(post.id)) return;
     setErrorMsg('');
     setWarnMsg('');
     setTriggeringId(post.id);
+
+    /* Guard against cross-tab / n8n duplicate execution using fresh Supabase status before calling webhook */
+    let sourceList = Array.isArray(overrideList) ? overrideList : posts;
+    if (isSupabaseConfigured() && userProfile?.id) {
+      try {
+        const { data: freshRow } = await supabase
+          .from('platform_settings')
+          .select('setting_value')
+          .eq('setting_key', `user_scheduled_posts_${userProfile.id}`)
+          .maybeSingle();
+        if (freshRow?.setting_value) {
+          const parsedFresh = JSON.parse(freshRow.setting_value);
+          if (Array.isArray(parsedFresh)) {
+            sourceList = parsedFresh;
+            const matchRemote = parsedFresh.find((p) => p.id === post.id);
+            const remoteSt = String(matchRemote?.status || '').toLowerCase();
+            if (remoteSt === 'published' || remoteSt === 'publishing') {
+              setPosts(parsedFresh);
+              localStorage.setItem('saas_scheduled_posts', JSON.stringify(parsedFresh));
+              setTriggeringId(null);
+              releasePostLock(post.id);
+              return;
+            }
+          }
+        }
+      } catch {
+        /* ignore pre-check error */
+      }
+    }
+
+    /* Mark Publishing in Supabase BEFORE calling n8n so n8n Schedule Trigger & tab switches cannot double-post */
+    const prevStatus = post.status || 'Scheduled in Sheet';
+    const inFlightList = sourceList.map((p) => (p.id === post.id ? { ...p, status: 'Publishing' } : p));
+    await persistPosts(inFlightList);
+
     const liveSession = getSavedGoogleSession(userId);
     setGoogleSession(liveSession);
     const activeToken = liveSession?.accessToken || '';
@@ -793,6 +865,9 @@ export default function AutoPostScheduler({
       drive_already_moved: driveAlreadyMoved
     });
     if (!dispatchRes.ok) {
+      const reverted = inFlightList.map((p) => (p.id === post.id ? { ...p, status: prevStatus } : p));
+      await persistPosts(reverted);
+      releasePostLock(post.id);
       setTriggeringId(null);
       setErrorMsg(dispatchRes.error);
       return;
@@ -834,13 +909,13 @@ export default function AutoPostScheduler({
       }
     }
 
-    const sourceList = Array.isArray(overrideList) ? overrideList : posts;
-    const updated = sourceList.map(p => (
+    const updated = inFlightList.map(p => (
       p.id === post.id
         ? { ...p, status: 'Published', needsClientGoogleSync: false, clientGoogleSynced: true }
         : p
     ));
     await persistPosts(updated);
+    releasePostLock(post.id);
     setTriggeringId(null);
     const allWarns = [...clientWarnings, ...(dispatchRes.warnings || [])];
     if (allWarns.length > 0) {
@@ -942,7 +1017,9 @@ export default function AutoPostScheduler({
         const nowMs = Date.now();
         const duePost = currentPosts
           .filter((p) => {
-            if (!p || p.status === 'Published') return false;
+            if (!p) return false;
+            const stLow = String(p.status || '').toLowerCase();
+            if (stLow === 'published' || stLow === 'publishing' || stLow === 'posted' || stLow === 'cancelled') return false;
             const dueMs = parseBdScheduleMs(p.scheduledAt);
             return Number.isFinite(dueMs) && nowMs >= dueMs;
           })
@@ -974,8 +1051,28 @@ export default function AutoPostScheduler({
   }, [userId]);
 
   const handleDeletePost = async (postId) => {
+    const target = posts.find(p => p.id === postId);
     const updated = posts.filter(p => p.id !== postId);
     await persistPosts(updated);
+    if (target && String(target.status || '').toLowerCase().includes('scheduled')) {
+      const liveSession = getSavedGoogleSession(userId);
+      const sheetId = extractGoogleId(googleSheetLink);
+      if (liveSession?.accessToken && sheetId) {
+        upsertContentSheetRow(
+          liveSession.accessToken,
+          sheetId,
+          {
+            Title: target.title,
+            Caption: target.caption,
+            Media_URL: target.mediaUrl,
+            Platforms: Array.isArray(target.platforms) ? target.platforms.join(', ') : String(target.platforms || ''),
+            Scheduled_At: target.scheduledAt ? formatBdSheetDateTime(target.scheduledAt) : '',
+            Status: 'Cancelled'
+          },
+          { forceAppend: false, scheduledAtToMatch: target.scheduledAt || '' }
+        ).catch(() => {});
+      }
+    }
     setToastMsg('Post removed from queue.');
     setTimeout(() => setToastMsg(''), 3000);
   };
