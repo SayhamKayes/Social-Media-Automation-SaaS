@@ -726,6 +726,7 @@ export default function App() {
                           livePackages={livePackages}
                           userPermissions={userPerms}
                           onUpgradePlan={() => setActiveAdminTab('profile')}
+                          onOpenIntegrations={() => setActiveAdminTab('api-integrations')}
                         />
                       )}
                       {visibleTab === 'api-integrations' && (
