@@ -61,6 +61,24 @@ const FRAME_SWATCH = {
 
 const POSTS_PER_PAGE = 10;
 
+const DEFAULT_SAMPLE_CAPTION =
+  'Upgrade your daily workflow with our latest Smart Automation Collection. Seamless speed, modern design, and effortless social publishing.\n\n#NewLaunch #SocialAutomation #DigitalGrowth #SmartWorkflow';
+
+const DEFAULT_SAMPLE_IMAGE =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312e81"/><stop offset="50%" stop-color="#6d28d9"/><stop offset="100%" stop-color="#db2777"/></linearGradient><linearGradient id="card" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0.05"/></linearGradient></defs><rect width="800" height="800" fill="url(#bg)"/><circle cx="650" cy="140" r="180" fill="#f472b6" opacity="0.22"/><circle cx="150" cy="680" r="210" fill="#38bdf8" opacity="0.18"/><rect x="85" y="130" width="630" height="540" rx="44" fill="url(#card)" stroke="#ffffff" stroke-opacity="0.25" stroke-width="2"/><rect x="135" y="185" width="175" height="44" rx="22" fill="#ffffff" fill-opacity="0.2"/><text x="222" y="214" text-anchor="middle" fill="#ffffff" font-family="system-ui,sans-serif" font-size="18" font-weight="700" letter-spacing="2">FEATURED</text><text x="135" y="340" fill="#ffffff" font-family="system-ui,sans-serif" font-size="68" font-weight="800">Smart Social</text><text x="135" y="420" fill="#e0e7ff" font-family="system-ui,sans-serif" font-size="64" font-weight="800">Auto-Publish</text><text x="135" y="492" fill="#f5d0fe" font-family="system-ui,sans-serif" font-size="26" font-weight="500">Upload a photo to replace this preview image</text><rect x="135" y="545" width="230" height="60" rx="30" fill="#ffffff"/><text x="250" y="583" text-anchor="middle" fill="#4f46e5" font-family="system-ui,sans-serif" font-size="22" font-weight="800">Explore Now</text></svg>'
+  );
+
+const readDraftFromStorage = (uid = 'default') => {
+  try {
+    const raw = localStorage.getItem(`saas_autopost_draft_${uid}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 const buildPreviewImageSources = (url = '', localPreview = '') => {
   const sources = [];
   if (localPreview && String(localPreview).trim()) {
@@ -134,17 +152,23 @@ export default function AutoPostScheduler({
     }
   });
 
-  /* Post Composer States */
-  const [title, setTitle] = useState('');
-  const [caption, setCaption] = useState('');
-  const [mediaUrl, setMediaUrl] = useState('');
-  const [uploadedFileName, setUploadedFileName] = useState('');
-  const [uploadedFilePreview, setUploadedFilePreview] = useState('');
+  /* Post Composer States (persisted across tab switches per user) */
+  const initUid = userProfile?.id || 'default';
+  const initDraft = readDraftFromStorage(initUid);
+  const [title, setTitle] = useState(() => initDraft?.title || '');
+  const [caption, setCaption] = useState(() => initDraft?.caption || '');
+  const [mediaUrl, setMediaUrl] = useState(() => initDraft?.mediaUrl || '');
+  const [uploadedFileName, setUploadedFileName] = useState(() => initDraft?.uploadedFileName || '');
+  const [uploadedFilePreview, setUploadedFilePreview] = useState(() => initDraft?.uploadedFilePreview || '');
   const [uploadingToDrive, setUploadingToDrive] = useState(false);
-  const [selectedPlatforms, setSelectedPlatforms] = useState(['facebook', 'instagram', 'linkedin']);
-  const [publishMode, setPublishMode] = useState('schedule'); /* 'now' | 'schedule' */
+  const [selectedPlatforms, setSelectedPlatforms] = useState(() =>
+    Array.isArray(initDraft?.selectedPlatforms) && initDraft.selectedPlatforms.length > 0
+      ? initDraft.selectedPlatforms
+      : ['facebook', 'instagram', 'linkedin']
+  );
+  const [publishMode, setPublishMode] = useState(() => initDraft?.publishMode || 'schedule'); /* 'now' | 'schedule' */
   const [scheduledAt, setScheduledAt] = useState(() => {
-    return toBdPickerValue(Date.now() + 3600 * 1000 * 2);
+    return initDraft?.scheduledAt || toBdPickerValue(Date.now() + 3600 * 1000 * 2);
   });
   const autoRunningRef = useRef(false);
   const latestStateRef = useRef({});
@@ -205,6 +229,66 @@ export default function AutoPostScheduler({
   /* Google OAuth Session (Managed in Google Drive & AI Keys tab) */
   const userId = userProfile?.id || 'default';
   const [googleSession, setGoogleSession] = useState(() => getSavedGoogleSession(userId));
+
+  /* Persist Composer Draft automatically so switching tabs never loses unsaved edits */
+  useEffect(() => {
+    const key = `saas_autopost_draft_${userId}`;
+    const hasAnyDraft = Boolean(
+      title.trim() ||
+      caption.trim() ||
+      mediaUrl.trim() ||
+      uploadedFileName.trim() ||
+      uploadedFilePreview
+    );
+    if (!hasAnyDraft) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        /* ignore storage error */
+      }
+      return;
+    }
+    const payload = {
+      title,
+      caption,
+      mediaUrl,
+      uploadedFileName,
+      uploadedFilePreview:
+        uploadedFilePreview && uploadedFilePreview.length <= 200000 ? uploadedFilePreview : '',
+      selectedPlatforms,
+      publishMode,
+      scheduledAt
+    };
+    try {
+      localStorage.setItem(key, JSON.stringify(payload));
+    } catch {
+      try {
+        localStorage.setItem(key, JSON.stringify({ ...payload, uploadedFilePreview: '' }));
+      } catch {
+        /* ignore quota exceeded */
+      }
+    }
+  }, [userId, title, caption, mediaUrl, uploadedFileName, uploadedFilePreview, selectedPlatforms, publishMode, scheduledAt]);
+
+  const handleClearDraft = () => {
+    setTitle('');
+    setCaption('');
+    setMediaUrl('');
+    setUploadedFileName('');
+    setUploadedFilePreview('');
+    setErrorMsg('');
+    setWarnMsg('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    try {
+      localStorage.removeItem(`saas_autopost_draft_${userId}`);
+    } catch {
+      /* ignore */
+    }
+    setToastMsg('Draft cleared.');
+    setTimeout(() => setToastMsg(''), 2500);
+  };
 
   /* Load Admin Master Auto-Post Webhook & User's Saved Sheet/Drive Links from Supabase */
   useEffect(() => {
@@ -676,6 +760,14 @@ export default function AutoPostScheduler({
     setMediaUrl('');
     setUploadedFileName('');
     setUploadedFilePreview('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    try {
+      localStorage.removeItem(`saas_autopost_draft_${userId}`);
+    } catch {
+      /* ignore */
+    }
     setSubmitting(false);
     setTimeout(() => setToastMsg(''), 4500);
   };
@@ -888,33 +980,27 @@ export default function AutoPostScheduler({
     setTimeout(() => setToastMsg(''), 3000);
   };
 
-  /* Live Preview Data: shows current draft while composing, or Latest Post automatically */
-  const hasDraftContent = Boolean(title.trim() || caption.trim() || mediaUrl.trim() || uploadedFilePreview);
+  /* Live Preview Data: defaults to showcase post, live updates as user types/uploads, or shows Latest Post */
+  const hasDraftContent = Boolean(title.trim() || caption.trim() || mediaUrl.trim() || uploadedFileName.trim() || uploadedFilePreview);
   const latestPost = posts[0] || null;
   const showingLatestPost = !hasDraftContent && Boolean(latestPost);
   const previewPost = showingLatestPost
     ? {
-        title: latestPost.title || 'Social Media Post',
-        caption: latestPost.caption || '',
+        caption: latestPost.caption || DEFAULT_SAMPLE_CAPTION,
         mediaUrl: latestPost.mediaUrl || '',
-        localPreview: '',
-        scheduledAt: latestPost.scheduledAt || '',
-        status: latestPost.status || 'Scheduled in Sheet',
-        isPlaceholder: false
+        localPreview: latestPost.mediaUrl ? '' : DEFAULT_SAMPLE_IMAGE,
+        scheduledAt: latestPost.scheduledAt || ''
       }
     : {
-        title: title.trim() || 'Campaign / Post Title',
-        caption: caption.trim() || 'Write your caption & hashtags on the left to preview how your post will appear across Instagram, Facebook, and LinkedIn.',
+        caption: caption.trim() || DEFAULT_SAMPLE_CAPTION,
         mediaUrl: mediaUrl.trim(),
-        localPreview: uploadedFilePreview,
-        scheduledAt: publishMode === 'schedule' ? formatBdSheetDateTime(scheduledAt) : '',
-        status: publishMode === 'now' ? 'Live Draft' : 'Scheduled Draft',
-        isPlaceholder: !hasDraftContent
+        localPreview: uploadedFilePreview || (!mediaUrl.trim() ? DEFAULT_SAMPLE_IMAGE : ''),
+        scheduledAt: publishMode === 'schedule' ? formatBdSheetDateTime(scheduledAt) : ''
       };
 
   const previewImgCandidates = buildPreviewImageSources(previewPost.mediaUrl, previewPost.localPreview);
   const previewDriveId = extractGoogleId(previewPost.mediaUrl || '');
-  const activePreviewImg = driveBlobUrl || previewImgCandidates[previewImgIdx] || '';
+  const activePreviewImg = driveBlobUrl || previewImgCandidates[previewImgIdx] || DEFAULT_SAMPLE_IMAGE;
 
   useEffect(() => {
     setPreviewImgIdx(0);
@@ -1043,20 +1129,33 @@ export default function AutoPostScheduler({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left 5 Cols: New Post Composer */}
           <div className="lg:col-span-5 p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 self-start">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-white flex items-center space-x-2">
                 <Plus className="w-4 h-4 text-indigo-400" />
                 <span>Create &amp; Schedule Post</span>
               </h3>
-              {onOpenIntegrations && (
-                <button
-                  type="button"
-                  onClick={onOpenIntegrations}
-                  className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold"
-                >
-                  {googleSheetLink.trim() ? 'Sheet & Drive Active' : 'Connect Sheet & Drive'}
-                </button>
-              )}
+              <div className="flex items-center space-x-2.5">
+                {hasDraftContent && (
+                  <button
+                    type="button"
+                    onClick={handleClearDraft}
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px] font-bold transition"
+                    title="Clear all draft inputs"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Clear Draft</span>
+                  </button>
+                )}
+                {onOpenIntegrations && (
+                  <button
+                    type="button"
+                    onClick={onOpenIntegrations}
+                    className="text-[11px] text-indigo-400 hover:text-indigo-300 font-semibold"
+                  >
+                    {googleSheetLink.trim() ? 'Sheet & Drive Active' : 'Connect Sheet & Drive'}
+                  </button>
+                )}
+              </div>
             </div>
 
             <form onSubmit={handleCreatePost} className="space-y-4">
@@ -1124,15 +1223,16 @@ export default function AutoPostScheduler({
                   )}
                 </div>
 
-                {uploadedFilePreview && (
+                {(uploadedFilePreview || uploadedFileName) && (
                   <div className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-900 p-2 flex items-center space-x-3">
                     <img
-                      src={uploadedFilePreview}
+                      src={uploadedFilePreview || activePreviewImg}
                       alt="Uploaded preview"
-                      className="w-14 h-14 object-cover rounded-lg shrink-0"
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 object-cover rounded-lg shrink-0 bg-slate-800"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-emerald-400 truncate">{uploadedFileName}</p>
+                      <p className="text-xs font-bold text-emerald-400 truncate">{uploadedFileName || 'Uploaded Photo'}</p>
                       <p className="text-[10px] text-slate-400">
                         Synced to Google Drive &amp; linked to Spreadsheet
                       </p>
@@ -1143,6 +1243,7 @@ export default function AutoPostScheduler({
                         setUploadedFilePreview('');
                         setUploadedFileName('');
                         setMediaUrl('');
+                        if (fileInputRef.current) fileInputRef.current.value = '';
                       }}
                       className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
                     >
@@ -1464,9 +1565,6 @@ export default function AutoPostScheduler({
                               <span className="text-[11px] font-bold text-slate-900">{igHandle}</span>
                               <BadgeCheck className="h-3 w-3 text-sky-500" />
                             </div>
-                            {previewPost.title && (
-                              <p className="text-[9px] text-slate-500 truncate max-w-[160px]">{previewPost.title}</p>
-                            )}
                           </div>
                         </div>
                         <MoreHorizontal className="h-4 w-4 text-slate-600" />
@@ -1477,19 +1575,14 @@ export default function AutoPostScheduler({
                         {activePreviewImg ? (
                           <img
                             src={activePreviewImg}
-                            alt={previewPost.title || 'Instagram post preview'}
+                            alt="Instagram post preview"
                             referrerPolicy="no-referrer"
                             onError={() => {
                               setPreviewImgIdx((prev) => prev + 1);
                             }}
                             className="h-full w-full object-cover"
                           />
-                        ) : (
-                          <div className="flex flex-col items-center justify-center space-y-1.5 text-slate-400 p-4 text-center">
-                            <ImageIcon className="h-8 w-8 text-slate-300" />
-                            <span className="text-[10px] font-medium">Upload or link an image to preview on Instagram</span>
-                          </div>
-                        )}
+                        ) : null}
                       </div>
 
                       {/* Instagram Action Row */}
@@ -1505,7 +1598,7 @@ export default function AutoPostScheduler({
                       {/* Instagram Likes + Caption */}
                       <div className="space-y-1 px-3 pb-4 text-[11px] leading-snug">
                         <p className="font-bold text-slate-900">1,284 likes</p>
-                        <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                        <p className="text-slate-800 whitespace-pre-wrap break-words">
                           <span className="mr-1.5 font-bold text-slate-900">{igHandle}</span>
                           {renderCaptionHashtags(previewPost.caption, 'text-sky-600')}
                         </p>
@@ -1560,10 +1653,7 @@ export default function AutoPostScheduler({
 
                         {/* Facebook Caption Above Media */}
                         <div className="px-3 pb-2 text-[11px] leading-relaxed">
-                          {previewPost.title && !previewPost.isPlaceholder && (
-                            <p className="font-bold text-slate-900 mb-0.5">{previewPost.title}</p>
-                          )}
-                          <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                          <p className="text-slate-800 whitespace-pre-wrap break-words">
                             {renderCaptionHashtags(previewPost.caption, 'text-[#1877F2]')}
                           </p>
                         </div>
@@ -1573,7 +1663,7 @@ export default function AutoPostScheduler({
                           <div className="w-full max-h-[260px] bg-slate-100 overflow-hidden">
                             <img
                               src={activePreviewImg}
-                              alt={previewPost.title || 'Facebook post preview'}
+                              alt="Facebook post preview"
                               referrerPolicy="no-referrer"
                               onError={() => {
                                 setPreviewImgIdx((prev) => prev + 1);
@@ -1581,12 +1671,7 @@ export default function AutoPostScheduler({
                               className="w-full max-h-[260px] object-cover"
                             />
                           </div>
-                        ) : (
-                          <div className="mx-3 mb-2 rounded-xl bg-gradient-to-br from-[#1877F2]/10 to-indigo-500/10 border border-slate-200 p-6 text-center text-[10px] text-slate-500">
-                            <ImageIcon className="h-6 w-6 mx-auto mb-1 text-[#1877F2]/60" />
-                            Text-only or photo post preview
-                          </div>
-                        )}
+                        ) : null}
 
                         {/* Facebook Reaction Counts */}
                         <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-[10px] text-slate-500">
@@ -1656,12 +1741,9 @@ export default function AutoPostScheduler({
                           <span className="text-[10px] font-bold text-[#0A66C2]">+ Follow</span>
                         </div>
 
-                        {/* LinkedIn Headline + Body */}
+                        {/* LinkedIn Caption Body */}
                         <div className="px-3 pb-2 text-[11px] leading-relaxed">
-                          {previewPost.title && !previewPost.isPlaceholder && (
-                            <p className="font-bold text-slate-900 mb-0.5">{previewPost.title}</p>
-                          )}
-                          <p className={`${previewPost.isPlaceholder ? 'text-slate-400' : 'text-slate-800'} whitespace-pre-wrap break-words`}>
+                          <p className="text-slate-800 whitespace-pre-wrap break-words">
                             {renderCaptionHashtags(previewPost.caption, 'text-[#0A66C2]')}
                           </p>
                         </div>
@@ -1671,7 +1753,7 @@ export default function AutoPostScheduler({
                           <div className="w-full max-h-[245px] bg-slate-100 border-y border-slate-200 overflow-hidden">
                             <img
                               src={activePreviewImg}
-                              alt={previewPost.title || 'LinkedIn post preview'}
+                              alt="LinkedIn post preview"
                               referrerPolicy="no-referrer"
                               onError={() => {
                                 setPreviewImgIdx((prev) => prev + 1);
@@ -1679,12 +1761,7 @@ export default function AutoPostScheduler({
                               className="w-full max-h-[245px] object-cover"
                             />
                           </div>
-                        ) : (
-                          <div className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50 p-5 text-center text-[10px] text-slate-500">
-                            <ImageIcon className="h-6 w-6 mx-auto mb-1 text-[#0A66C2]/60" />
-                            LinkedIn post preview ready
-                          </div>
-                        )}
+                        ) : null}
 
                         {/* LinkedIn Reactions */}
                         <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[9px] text-slate-500">
