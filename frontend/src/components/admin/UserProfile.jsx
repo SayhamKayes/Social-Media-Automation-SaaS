@@ -1,21 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { 
-  User, 
-  Mail, 
-  Key, 
-  ShieldCheck, 
+import {
+  User,
+  Mail,
+  Key,
+  ShieldCheck,
   ShieldAlert,
   Clock,
-  Eye, 
-  EyeOff, 
-  Copy, 
-  Check, 
-  Crown, 
-  ArrowUpRight, 
-  Lock, 
-  AlertCircle, 
-  CheckCircle2, 
-  Layers, 
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
+  Crown,
+  ArrowUpRight,
+  Lock,
+  AlertCircle,
+  CheckCircle2,
+  Layers,
   Calendar,
   Sparkles,
   Zap,
@@ -23,10 +23,10 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
-import { 
-  getLocalQuotaUsage, 
-  fetchSupabaseQuotaUsage, 
-  getEffectiveUserQuota 
+import {
+  getLocalQuotaUsage,
+  fetchSupabaseQuotaUsage,
+  getEffectiveUserQuota
 } from '../../lib/knowledgeLibrary';
 import {
   DEFAULT_PACKAGES,
@@ -37,9 +37,9 @@ import {
   resolveTierContactLimit
 } from '../../lib/landingContent';
 
-export default function UserProfile({ 
-  user, 
-  userProfile, 
+export default function UserProfile({
+  user,
+  userProfile,
   pages = [],
   livePackages = null,
   pricingDisplayConfig = DEFAULT_PRICING_DISPLAY_CONFIG,
@@ -137,9 +137,9 @@ export default function UserProfile({
   /* User Status and 30-Day Subscription Lifecycle Calculation */
   const isUserSuspended = userProfile?.status === 'suspended';
 
-  const startedAt = userProfile?.subscription_started_at 
+  const startedAt = userProfile?.subscription_started_at
     ? new Date(userProfile.subscription_started_at)
-    : userProfile?.created_at 
+    : userProfile?.created_at
       ? new Date(userProfile.created_at)
       : new Date();
 
@@ -173,17 +173,17 @@ export default function UserProfile({
 
   const currentPlanInfo = planTier === 'custom'
     ? {
-        name: 'Custom Plan',
-        price: 'Custom Quotas',
-        badge: 'Custom Build',
-        color: 'text-amber-300 bg-amber-500/20 border-amber-500/40'
-      }
+      name: 'Custom Plan',
+      price: 'Custom Quotas',
+      badge: 'Custom Build',
+      color: 'text-amber-300 bg-amber-500/20 border-amber-500/40'
+    }
     : (planDisplayNames[planTier] || planDisplayNames.free || {
-        name: 'Free Trial',
-        price: '৳0 / 1 Month',
-        badge: '1 Month Trial',
-        color: badgeColorMap.free
-      });
+      name: 'Free Trial',
+      price: '৳0 / 1 Month',
+      badge: '1 Month Trial',
+      color: badgeColorMap.free
+    });
 
   const handleCopyTenantId = () => {
     navigator.clipboard.writeText(tenantId);
@@ -397,17 +397,15 @@ export default function UserProfile({
               </div>
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-[11px] text-slate-400 block">Unique Contacts Quota</span>
-                <span className={`text-sm font-black font-mono mt-1 block ${
-                  effectiveQuota.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'
-                }`}>
+                <span className={`text-sm font-black font-mono mt-1 block ${effectiveQuota.isContactExhausted ? 'text-rose-400' : 'text-cyan-300'
+                  }`}>
                   {effectiveQuota.contactsUsed.toLocaleString()} / {effectiveQuota.contactLimit.toLocaleString()}
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-[11px] text-slate-400 block">Remaining AI Tokens</span>
-                <span className={`text-sm font-black font-mono mt-1 block ${
-                  effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'
-                }`}>
+                <span className={`text-sm font-black font-mono mt-1 block ${effectiveQuota.isTokenExhausted ? 'text-rose-400' : 'text-purple-300'
+                  }`}>
                   {effectiveQuota.tokensRemaining.toLocaleString()} / {effectiveQuota.tokenLimit.toLocaleString()}
                 </span>
               </div>
@@ -441,9 +439,8 @@ export default function UserProfile({
               </div>
               <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
                 <div
-                  className={`h-full transition-all duration-500 rounded-full ${
-                    effectiveQuota.isTokenExhausted ? 'bg-rose-500' : 'bg-purple-500'
-                  }`}
+                  className={`h-full transition-all duration-500 rounded-full ${effectiveQuota.isTokenExhausted ? 'bg-rose-500' : 'bg-purple-500'
+                    }`}
                   style={{ width: `${Math.max(4, tokenPercent)}%` }}
                 />
               </div>
@@ -476,12 +473,11 @@ export default function UserProfile({
                 </span>
               </div>
               <div className="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
-                <div 
-                  className={`h-full transition-all duration-500 rounded-full ${
-                    quotaPercent >= 100 
-                      ? 'bg-amber-500 shadow-md shadow-amber-500/30' 
-                      : 'bg-indigo-500 shadow-md shadow-indigo-500/30'
-                  }`}
+                <div
+                  className={`h-full transition-all duration-500 rounded-full ${quotaPercent >= 100
+                    ? 'bg-amber-500 shadow-md shadow-amber-500/30'
+                    : 'bg-indigo-500 shadow-md shadow-indigo-500/30'
+                    }`}
                   style={{ width: `${quotaPercent}%` }}
                 />
               </div>
@@ -560,10 +556,9 @@ export default function UserProfile({
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
-                <div 
-                  className={`h-full transition-all duration-500 rounded-full ${
-                    isExpired ? 'bg-rose-500' : subscriptionProgressPercent > 80 ? 'bg-amber-500' : 'bg-emerald-500'
-                  }`}
+                <div
+                  className={`h-full transition-all duration-500 rounded-full ${isExpired ? 'bg-rose-500' : subscriptionProgressPercent > 80 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
                   style={{ width: `${subscriptionProgressPercent}%` }}
                 />
               </div>
@@ -689,7 +684,7 @@ export default function UserProfile({
                 <Crown className="w-5 h-5" />
                 <h3 className="text-base font-bold text-white">Upgrade Subscription Tier</h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowUpgradeModal(false)}
                 className="text-slate-400 hover:text-white"
               >
@@ -707,18 +702,16 @@ export default function UserProfile({
                 <button
                   type="button"
                   onClick={() => setBillingCycle('monthly')}
-                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${
-                    billingCycle === 'monthly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition ${billingCycle === 'monthly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   Monthly
                 </button>
                 <button
                   type="button"
                   onClick={() => setBillingCycle('yearly')}
-                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition flex items-center space-x-1.5 ${
-                    billingCycle === 'yearly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition flex items-center space-x-1.5 ${billingCycle === 'yearly' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   <span>Yearly</span>
                   <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-extrabold">
@@ -746,9 +739,8 @@ export default function UserProfile({
                           setSelectedCurrency(c.code);
                           setModalCurrencyOpen(false);
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${
-                          c.code === selectedCurrency ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
-                        }`}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition ${c.code === selectedCurrency ? 'bg-indigo-600 text-white font-bold' : 'text-slate-300 hover:bg-slate-800'
+                          }`}
                       >
                         <span>{c.code} ({c.symbol})</span>
                         {c.code === selectedCurrency && <Check className="w-3 h-3" />}
@@ -765,11 +757,10 @@ export default function UserProfile({
                 return (
                   <div
                     key={opt.id}
-                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 transition ${
-                      isCurrent
-                        ? 'bg-slate-950 border-slate-800 opacity-60'
-                        : 'bg-slate-950 border-slate-800 hover:border-indigo-500/60'
-                    }`}
+                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 transition ${isCurrent
+                      ? 'bg-slate-950 border-slate-800 opacity-60'
+                      : 'bg-slate-950 border-slate-800 hover:border-indigo-500/60'
+                      }`}
                   >
                     <div>
                       <div className="flex items-center space-x-2">
@@ -805,11 +796,10 @@ export default function UserProfile({
                             handleSelectUpgradeTier(opt.id, opt.pages);
                           }
                         }}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition shadow-md shrink-0 ${
-                          (tierRanks[opt.id] || 1) > (tierRanks[planTier] || 1)
-                            ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
-                        }`}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition shadow-md shrink-0 ${(tierRanks[opt.id] || 1) > (tierRanks[planTier] || 1)
+                          ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                          }`}
                       >
                         {(tierRanks[opt.id] || 1) > (tierRanks[planTier] || 1)
                           ? `Upgrade to ${opt.name}`
