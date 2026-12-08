@@ -136,9 +136,9 @@ export const listUserSpreadsheets = async (accessToken) => {
 
 export const listUserDriveFolders = async (accessToken) => {
   const q = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and trashed=false");
-  const fields = encodeURIComponent('files(id,name,webViewLink,modifiedTime)');
+  const fields = encodeURIComponent('files(id,name,webViewLink,modifiedTime,parents)');
   const res = await fetch(
-    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&orderBy=modifiedTime desc&pageSize=50`,
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&orderBy=modifiedTime desc&pageSize=100`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
   if (!res.ok) {
@@ -339,17 +339,21 @@ export const createAutoPostSpreadsheet = async (accessToken, title = 'AutoReply 
   };
 };
 
-export const createDriveFolder = async (accessToken, name = 'AutoReply AI Media', shareWithEmail = '') => {
-  const res = await fetch('https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink', {
+export const createDriveFolder = async (accessToken, name = 'AutoReply AI Media', shareWithEmail = '', parentId = '') => {
+  const bodyPayload = {
+    name,
+    mimeType: 'application/vnd.google-apps.folder'
+  };
+  if (parentId && String(parentId).trim()) {
+    bodyPayload.parents = [String(parentId).trim()];
+  }
+  const res = await fetch('https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink,parents', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({
-      name,
-      mimeType: 'application/vnd.google-apps.folder'
-    })
+    body: JSON.stringify(bodyPayload)
   });
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
@@ -364,6 +368,51 @@ export const createDriveFolder = async (accessToken, name = 'AutoReply AI Media'
     ...folderData,
     sharedWithN8n: shareStatus.shared,
     shareEmail: shareWithEmail.trim() || ''
+  };
+};
+
+/* Ensure parent "AutoReply AI Social Photos" contains "Upcoming Post" and "Posted Content" subfolders */
+export const ensureAutoReplyDriveHierarchy = async (accessToken, shareWithEmail = '') => {
+  const existingFolders = await listUserDriveFolders(accessToken);
+  let createdAny = false;
+
+  let rootFolder = existingFolders.find((f) => f.name === 'AutoReply AI Social Photos');
+  if (!rootFolder) {
+    rootFolder = await createDriveFolder(accessToken, 'AutoReply AI Social Photos', shareWithEmail);
+    createdAny = true;
+  } else if (shareWithEmail && shareWithEmail.trim()) {
+    await shareDriveFileWithEmail(accessToken, rootFolder.id, shareWithEmail.trim(), 'writer');
+  }
+
+  let upcomingFolder = existingFolders.find(
+    (f) => f.name === 'Upcoming Post' && Array.isArray(f.parents) && f.parents.includes(rootFolder.id)
+  );
+  if (!upcomingFolder) {
+    upcomingFolder = await createDriveFolder(accessToken, 'Upcoming Post', shareWithEmail, rootFolder.id);
+    createdAny = true;
+  } else if (shareWithEmail && shareWithEmail.trim()) {
+    await shareDriveFileWithEmail(accessToken, upcomingFolder.id, shareWithEmail.trim(), 'writer');
+  }
+
+  let postedFolder = existingFolders.find(
+    (f) => f.name === 'Posted Content' && Array.isArray(f.parents) && f.parents.includes(rootFolder.id)
+  );
+  if (!postedFolder) {
+    postedFolder = await createDriveFolder(accessToken, 'Posted Content', shareWithEmail, rootFolder.id);
+    createdAny = true;
+  } else if (shareWithEmail && shareWithEmail.trim()) {
+    await shareDriveFileWithEmail(accessToken, postedFolder.id, shareWithEmail.trim(), 'writer');
+  }
+
+  const allFolders = await listUserDriveFolders(accessToken).catch(() => existingFolders);
+  return {
+    rootFolder,
+    upcomingFolder,
+    postedFolder,
+    upcomingUrl: upcomingFolder.webViewLink || `https://drive.google.com/drive/folders/${upcomingFolder.id}`,
+    postedUrl: postedFolder.webViewLink || `https://drive.google.com/drive/folders/${postedFolder.id}`,
+    createdAny,
+    foldersList: allFolders
   };
 };
 
