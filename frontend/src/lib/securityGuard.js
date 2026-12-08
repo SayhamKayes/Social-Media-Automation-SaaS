@@ -49,7 +49,7 @@ export function initSecurityGuard() {
   try {
     const bannerStyle = 'color: #a855f7; font-size: 20px; font-weight: bold; text-shadow: 1px 1px 2px black;';
     const warningStyle = 'color: #f59e0b; font-size: 13px; font-weight: bold;';
-    console.log('%cAutoReply Enterprise Platform', bannerStyle);
+    console.log('%cSKzBOT Enterprise Platform', bannerStyle);
     console.log('%cProtected Environment: Inspection and reverse engineering are strictly disabled.', warningStyle);
   } catch (err) {
     /* Ignore console errors */
