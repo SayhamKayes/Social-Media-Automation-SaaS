@@ -1,181 +1,298 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  KeyRound, 
-  Copy, 
-  Check, 
-  Sparkles, 
-  Save, 
-  ShieldCheck, 
-  Bot, 
+import {
+  Bot,
   ExternalLink,
-  Cpu,
-  Info,
-  Pencil,
-  RotateCcw,
+  Save,
   CheckCircle2,
   AlertCircle,
-  Lock
+  FileSpreadsheet,
+  FolderGit2,
+  Plus,
+  RefreshCw,
+  LogOut,
+  Lock,
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
+import {
+  getSavedGoogleSession,
+  saveGoogleSession,
+  connectGoogleDriveAndSheets,
+  listUserSpreadsheets,
+  listUserDriveFolders,
+  createAutoPostSpreadsheet,
+  createDriveFolder,
+  shareDriveFilesBatch
+} from '../../lib/googleWorkspaceApi';
 
-export default function ApiIntegrations({ pages = [], userProfile = null, userPermissions = null, onUpgradePlan }) {
+export default function ApiIntegrations({
+  userProfile = null,
+  userPermissions = null,
+  onUpgradePlan
+}) {
   const userId = userProfile?.id || '';
+  const storageUid = userId || 'default';
   const rawPlanTier = String(userProfile?.plan_tier || 'free').toLowerCase();
-  const canUseCustomAppKeys = userPermissions?.features ? Boolean(userPermissions.features.allow_custom_api_keys) : rawPlanTier === 'agency';
-  const [copiedField, setCopiedField] = useState(null);
+  const canUseDriveSync = userPermissions?.features
+    ? Boolean(userPermissions.features.allow_drive_sync)
+    : ['starter', 'business', 'agency'].includes(rawPlanTier);
+
   const [savedSuccess, setSavedSuccess] = useState('');
-  
-  /* Platform Master Defaults (fetched from Supabase) */
-  const [platformDefaults, setPlatformDefaults] = useState({
-    webhook_url: "https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas",
-    autopost_webhook_url: "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post",
-    verify_token: "socialsaas_secret",
-    meta_app_id: "",
-    meta_app_secret: "",
-    gemini_api_key: ""
-  });
+  const [errorMsg, setErrorMsg] = useState('');
 
-  // User Config states
-  const [webhookUrl, setWebhookUrl] = useState("https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas");
-  const [autoPostWebhookUrl, setAutoPostWebhookUrl] = useState(
-    () => localStorage.getItem('saas_autopost_webhook') || "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post"
+  /* BYOK Gemini API Key */
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+  const [savingGemini, setSavingGemini] = useState(false);
+
+  /* Google Drive & Google Sheets Connection */
+  const [googleSheetLink, setGoogleSheetLink] = useState(
+    () => localStorage.getItem('saas_user_sheet_link') || ''
   );
-  const [verifyToken, setVerifyToken] = useState("socialsaas_secret");
-  const [metaAppId, setMetaAppId] = useState("");
-  const [metaAppSecret, setMetaAppSecret] = useState("");
-  const [whatsappWabaId, setWhatsappWabaId] = useState(() => localStorage.getItem('saas_waba_id') || "");
-  const [linkedinClientId, setLinkedinClientId] = useState(() => localStorage.getItem('saas_linkedin_client_id') || "");
-  const [linkedinClientSecret, setLinkedinClientSecret] = useState(() => localStorage.getItem('saas_linkedin_client_secret') || "");
-  const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [isCustomOverride, setIsCustomOverride] = useState(false);
+  const [googleDriveFolderLink, setGoogleDriveFolderLink] = useState(
+    () => localStorage.getItem('saas_user_drive_link') || ''
+  );
+  const [googleClientId, setGoogleClientId] = useState(
+    () => import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem('saas_google_client_id') || ''
+  );
+  const [n8nSheetsEmail, setN8nSheetsEmail] = useState('sayhamkayes101@gmail.com');
+  const [googleSession, setGoogleSession] = useState(() => getSavedGoogleSession(storageUid));
+  const [driveSheets, setDriveSheets] = useState([]);
+  const [driveFolders, setDriveFolders] = useState([]);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [savingGoogleLinks, setSavingGoogleLinks] = useState(false);
 
-  /* Load master platform settings from Supabase */
+  /* Load user's saved Gemini BYOK Key, OAuth Client ID, and Sheet/Drive Links from Supabase */
   useEffect(() => {
-    const fetchPlatformDefaults = async () => {
+    setGoogleSession(getSavedGoogleSession(storageUid));
+    const fetchSettings = async () => {
       if (!isSupabaseConfigured()) return;
       try {
-        const { data, error } = await supabase
-          .from('platform_settings')
-          .select('*');
+        const { data, error } = await supabase.from('platform_settings').select('*');
+        if (error || !data) return;
 
-        if (!error && data && data.length > 0) {
-          const map = {};
-          data.forEach(item => {
-            map[item.setting_key] = item.setting_value;
-          });
+        const map = {};
+        data.forEach((item) => {
+          map[item.setting_key] = item.setting_value;
+        });
 
-          setPlatformDefaults(prev => ({
-            ...prev,
-            ...map
-          }));
+        if (map.google_oauth_client_id && map.google_oauth_client_id.trim()) {
+          setGoogleClientId(map.google_oauth_client_id.trim());
+          localStorage.setItem('saas_google_client_id', map.google_oauth_client_id.trim());
+        }
+        if (map.n8n_google_sheets_email && map.n8n_google_sheets_email.trim()) {
+          setN8nSheetsEmail(map.n8n_google_sheets_email.trim());
+        }
 
-          /* If user hasn't explicitly set a custom override, default to platform master */
-          const hasCustom = localStorage.getItem('saas_custom_override_active') === 'true';
-          setIsCustomOverride(hasCustom);
-
-          if (!hasCustom) {
-            if (map.webhook_url) setWebhookUrl(map.webhook_url);
-            if (map.autopost_webhook_url) setAutoPostWebhookUrl(map.autopost_webhook_url);
-            if (map.verify_token) setVerifyToken(map.verify_token);
-            if (map.meta_app_id) setMetaAppId(map.meta_app_id);
-            if (map.meta_app_secret) setMetaAppSecret(map.meta_app_secret);
-            if (userId && Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)) {
-              const dbKey = (map[`user_gemini_key_${userId}`] || '').trim();
-              setGeminiApiKey(dbKey);
-              if (dbKey) localStorage.setItem('saas_gemini_api_key', dbKey);
-              else localStorage.removeItem('saas_gemini_api_key');
-            }
-          } else {
-            /* Load saved user overrides */
-            setWebhookUrl(localStorage.getItem('saas_webhook_url') || map.webhook_url || '');
-            setAutoPostWebhookUrl(localStorage.getItem('saas_autopost_webhook') || map.autopost_webhook_url || '');
-            setVerifyToken(localStorage.getItem('saas_verify_token') || map.verify_token || 'socialsaas_secret');
-            setMetaAppId(localStorage.getItem('saas_meta_app_id') || '');
-            setMetaAppSecret(localStorage.getItem('saas_meta_app_secret') || '');
-            const savedUserKey = userId && Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)
-              ? (map[`user_gemini_key_${userId}`] || '').trim()
-              : (localStorage.getItem('saas_gemini_api_key') || '');
-            setGeminiApiKey(savedUserKey);
+        if (userId) {
+          if (Object.prototype.hasOwnProperty.call(map, `user_gemini_key_${userId}`)) {
+            const dbKey = (map[`user_gemini_key_${userId}`] || '').trim();
+            setGeminiApiKey(dbKey);
+            if (dbKey) localStorage.setItem('saas_gemini_api_key', dbKey);
+            else localStorage.removeItem('saas_gemini_api_key');
+          }
+          if (Object.prototype.hasOwnProperty.call(map, `user_sheet_link_${userId}`)) {
+            const sl = (map[`user_sheet_link_${userId}`] || '').trim();
+            setGoogleSheetLink(sl);
+            if (sl) localStorage.setItem('saas_user_sheet_link', sl);
+            else localStorage.removeItem('saas_user_sheet_link');
+          }
+          if (Object.prototype.hasOwnProperty.call(map, `user_drive_link_${userId}`)) {
+            const dl = (map[`user_drive_link_${userId}`] || '').trim();
+            setGoogleDriveFolderLink(dl);
+            if (dl) localStorage.setItem('saas_user_drive_link', dl);
+            else localStorage.removeItem('saas_user_drive_link');
           }
         }
       } catch (err) {
-        console.warn('Could not load live platform defaults:', err);
+        console.warn('Could not load integration settings:', err);
       }
     };
 
-    fetchPlatformDefaults();
-  }, [userId]);
+    fetchSettings();
+  }, [userId, storageUid]);
 
-  const handleCopy = (text, fieldName) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(fieldName);
-    setTimeout(() => setCopiedField(null), 2000);
+  /* Load Drive Sheets & Folders lists when Google OAuth session is active */
+  useEffect(() => {
+    if (googleSession?.accessToken) {
+      refreshGoogleWorkspaceLists(googleSession.accessToken, true);
+    }
+  }, [googleSession?.accessToken]);
+
+  const refreshGoogleWorkspaceLists = async (tokenOverride, silent = false) => {
+    const token = tokenOverride || googleSession?.accessToken;
+    if (!token) return;
+    setGoogleBusy(true);
+    try {
+      const [sheetsList, foldersList] = await Promise.all([
+        listUserSpreadsheets(token),
+        listUserDriveFolders(token)
+      ]);
+      setDriveSheets(sheetsList);
+      setDriveFolders(foldersList);
+    } catch (err) {
+      if (!silent) setErrorMsg(err.message || 'Could not load Google Drive items.');
+      if (String(err.message || '').toLowerCase().includes('invalid credentials')) {
+        saveGoogleSession(storageUid, null);
+        setGoogleSession(null);
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
   };
 
-  const handleResetToDefaults = async () => {
-    localStorage.removeItem('saas_custom_override_active');
-    localStorage.removeItem('saas_webhook_url');
-    localStorage.removeItem('saas_autopost_webhook');
-    localStorage.removeItem('saas_verify_token');
-    localStorage.removeItem('saas_meta_app_id');
-    localStorage.removeItem('saas_meta_app_secret');
-    localStorage.removeItem('saas_waba_id');
-    localStorage.removeItem('saas_linkedin_client_id');
-    localStorage.removeItem('saas_linkedin_client_secret');
-    localStorage.removeItem('saas_gemini_api_key');
+  const handleConnectGoogleDrive = async () => {
+    setErrorMsg('');
+    setSavedSuccess('');
+    if (!googleClientId.trim()) {
+      setErrorMsg('Please ask Super Admin to set Google OAuth Client ID in Master APIs & Gateway, or enter it below.');
+      return;
+    }
+    setGoogleBusy(true);
+    try {
+      const sess = await connectGoogleDriveAndSheets(googleClientId.trim(), storageUid);
+      setGoogleSession(sess);
+      await refreshGoogleWorkspaceLists(sess.accessToken, false);
+      window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
+      setSavedSuccess(`Google Drive connected (${sess.email || 'Active'})!`);
+      setTimeout(() => setSavedSuccess(''), 3500);
+    } catch (err) {
+      setErrorMsg(err.message || 'Google Drive Sign-In cancelled or failed.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const syncSheetAndDriveToDb = async (sheetUrl, driveUrl) => {
+    if (sheetUrl) localStorage.setItem('saas_user_sheet_link', sheetUrl);
+    else localStorage.removeItem('saas_user_sheet_link');
+
+    if (driveUrl) localStorage.setItem('saas_user_drive_link', driveUrl);
+    else localStorage.removeItem('saas_user_drive_link');
 
     if (isSupabaseConfigured() && userId) {
-      await supabase
-        .from('platform_settings')
-        .upsert(
+      await supabase.from('platform_settings').upsert(
+        [
           {
-            setting_key: `user_gemini_key_${userId}`,
-            setting_value: '',
+            setting_key: `user_sheet_link_${userId}`,
+            setting_value: sheetUrl,
             updated_at: new Date().toISOString()
           },
-          { onConflict: 'setting_key' }
-        )
-        .catch(() => {});
+          {
+            setting_key: `user_drive_link_${userId}`,
+            setting_value: driveUrl,
+            updated_at: new Date().toISOString()
+          }
+        ],
+        { onConflict: 'setting_key' }
+      );
     }
-
-    setWebhookUrl(platformDefaults.webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas");
-    setAutoPostWebhookUrl(platformDefaults.autopost_webhook_url || "https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post");
-    setVerifyToken(platformDefaults.verify_token || "socialsaas_secret");
-    setMetaAppId(platformDefaults.meta_app_id || "");
-    setMetaAppSecret(platformDefaults.meta_app_secret || "");
-    setWhatsappWabaId("");
-    setLinkedinClientId("");
-    setLinkedinClientSecret("");
-    setGeminiApiKey("");
-    setIsCustomOverride(false);
-
-    setSavedSuccess('Reset to Official Platform Master Endpoints & Credentials!');
-    setTimeout(() => setSavedSuccess(''), 4000);
+    window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
-    const cleanGemini = geminiApiKey.trim();
-    localStorage.setItem('saas_custom_override_active', 'true');
-    localStorage.setItem('saas_webhook_url', webhookUrl.trim());
-    localStorage.setItem('saas_autopost_webhook', autoPostWebhookUrl.trim());
-    localStorage.setItem('saas_verify_token', verifyToken.trim());
-    localStorage.setItem('saas_meta_app_id', metaAppId.trim());
-    localStorage.setItem('saas_meta_app_secret', metaAppSecret.trim());
-    localStorage.setItem('saas_waba_id', whatsappWabaId.trim());
-    localStorage.setItem('saas_linkedin_client_id', linkedinClientId.trim());
-    localStorage.setItem('saas_linkedin_client_secret', linkedinClientSecret.trim());
-    if (cleanGemini) {
-      localStorage.setItem('saas_gemini_api_key', cleanGemini);
-    } else {
-      localStorage.removeItem('saas_gemini_api_key');
+  const handleAutoCreateContentSheet = async () => {
+    if (!googleSession?.accessToken) return;
+    setGoogleBusy(true);
+    setErrorMsg('');
+    setSavedSuccess('');
+    try {
+      const created = await createAutoPostSpreadsheet(
+        googleSession.accessToken,
+        'AutoReply AI Social Content Queue',
+        n8nSheetsEmail
+      );
+      setDriveSheets((prev) => [created, ...prev]);
+      setGoogleSheetLink(created.webViewLink);
+      await syncSheetAndDriveToDb(created.webViewLink, googleDriveFolderLink.trim());
+      setSavedSuccess(
+        created.sharedWithN8n
+          ? `Created "${created.name}", shared Editor access with n8n (${n8nSheetsEmail}), and saved!`
+          : `Created "${created.name}" and linked automatically!`
+      );
+      setTimeout(() => setSavedSuccess(''), 4500);
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not create Google Sheet.');
+    } finally {
+      setGoogleBusy(false);
     }
-    setIsCustomOverride(true);
+  };
 
-    if (isSupabaseConfigured() && userId) {
-      await supabase
-        .from('platform_settings')
-        .upsert(
+  const handleAutoCreateDriveFolder = async () => {
+    if (!googleSession?.accessToken) return;
+    setGoogleBusy(true);
+    setErrorMsg('');
+    setSavedSuccess('');
+    try {
+      const created = await createDriveFolder(
+        googleSession.accessToken,
+        'AutoReply AI Social Photos',
+        n8nSheetsEmail
+      );
+      setDriveFolders((prev) => [created, ...prev]);
+      const link = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
+      setGoogleDriveFolderLink(link);
+      await syncSheetAndDriveToDb(googleSheetLink.trim(), link);
+      setSavedSuccess(
+        created.sharedWithN8n
+          ? `Created Drive folder "${created.name}", shared with n8n (${n8nSheetsEmail}), and saved!`
+          : `Created Google Drive folder "${created.name}" and linked automatically!`
+      );
+      setTimeout(() => setSavedSuccess(''), 4500);
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not create Google Drive folder.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleSaveSheetAndDrive = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSavedSuccess('');
+    setSavingGoogleLinks(true);
+    try {
+      const cleanSheet = googleSheetLink.trim();
+      const cleanDrive = googleDriveFolderLink.trim();
+      await syncSheetAndDriveToDb(cleanSheet, cleanDrive);
+
+      let autoShareNote = '';
+      if (googleSession?.accessToken && n8nSheetsEmail) {
+        const shareRes = await shareDriveFilesBatch(
+          googleSession.accessToken,
+          [cleanSheet, cleanDrive],
+          n8nSheetsEmail
+        );
+        if (shareRes.sharedCount > 0) {
+          autoShareNote = ` Auto-shared Editor access with n8n (${n8nSheetsEmail}).`;
+        } else if (shareRes.manualIds.length > 0) {
+          autoShareNote = ` Remember to share the Sheet/Folder as Editor with ${n8nSheetsEmail}.`;
+        }
+      }
+
+      setSavedSuccess(`Google Sheet & Drive Folder saved and synced!${autoShareNote}`);
+      setTimeout(() => setSavedSuccess(''), 4500);
+    } catch (err) {
+      setErrorMsg('Failed to save Sheet & Drive links: ' + (err.message || 'Error'));
+    } finally {
+      setSavingGoogleLinks(false);
+    }
+  };
+
+  const handleSaveGeminiKey = async (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSavedSuccess('');
+    setSavingGemini(true);
+    try {
+      const cleanGemini = geminiApiKey.trim();
+      if (cleanGemini) {
+        localStorage.setItem('saas_gemini_api_key', cleanGemini);
+      } else {
+        localStorage.removeItem('saas_gemini_api_key');
+      }
+
+      if (isSupabaseConfigured() && userId) {
+        await supabase.from('platform_settings').upsert(
           {
             setting_key: `user_gemini_key_${userId}`,
             setting_value: cleanGemini,
@@ -183,16 +300,20 @@ export default function ApiIntegrations({ pages = [], userProfile = null, userPe
             updated_at: new Date().toISOString()
           },
           { onConflict: 'setting_key' }
-        )
-        .catch(() => {});
-    }
+        );
+      }
 
-    setSavedSuccess(
-      cleanGemini
-        ? 'Your custom Gemini API Key saved (Platform Master key bypassed)!'
-        : 'Credentials saved! Gemini API Key is empty, so Platform Master key will be used automatically.'
-    );
-    setTimeout(() => setSavedSuccess(''), 3500);
+      setSavedSuccess(
+        cleanGemini
+          ? 'Your custom Gemini API Key has been saved and synced!'
+          : 'Gemini API Key cleared. Platform Master default will apply if included in your plan.'
+      );
+      setTimeout(() => setSavedSuccess(''), 3500);
+    } catch (err) {
+      setErrorMsg('Failed to save Gemini API Key: ' + (err.message || 'Error'));
+    } finally {
+      setSavingGemini(false);
+    }
   };
 
   const handleDeleteGeminiKey = async () => {
@@ -211,223 +332,310 @@ export default function ApiIntegrations({ pages = [], userProfile = null, userPe
         )
         .catch(() => {});
     }
-    setSavedSuccess('Custom Gemini API Key deleted! System reverted to Admin Master Default Key.');
+    setSavedSuccess('Custom Gemini API Key deleted.');
     setTimeout(() => setSavedSuccess(''), 3500);
   };
+
+  const isSheetConnected = Boolean(googleSheetLink.trim());
+  const isDriveConnected = Boolean(googleSession?.accessToken || googleDriveFolderLink.trim());
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-white tracking-tight">Social Media APIs &amp; Integrations</h2>
+          <h2 className="text-2xl font-bold text-white tracking-tight">Google Drive, Sheets &amp; AI API</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Manage your Meta Developer credentials, AI Studio API keys, and Webhook endpoints.
+            Connect your Google Drive &amp; Content Sheet for Auto-Posting and manage your personal Gemini AI Key (BYOK).
           </p>
         </div>
 
-        {/* Status Chip & Reset Button */}
-        <div className="flex items-center space-x-2.5">
-          {isCustomOverride ? (
-            <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-              Custom Override Active
-            </span>
-          ) : (
-            <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Platform Master Default</span>
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={handleResetToDefaults}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition border border-slate-700 shadow-sm"
-            title="Reset all settings to official Admin defaults"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Reset to Platform Defaults</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center space-x-1.5 ${
+            isSheetConnected
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+              : 'bg-slate-800 text-slate-400 border-slate-700'
+          }`}>
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Sheet: {isSheetConnected ? 'Connected' : 'Not Connected'}</span>
+          </span>
+          <span className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center space-x-1.5 ${
+            isDriveConnected
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+              : 'bg-slate-800 text-slate-400 border-slate-700'
+          }`}>
+            <FolderGit2 className="w-3.5 h-3.5" />
+            <span>Drive: {isDriveConnected ? 'Connected' : 'Not Connected'}</span>
+          </span>
         </div>
       </div>
 
       {savedSuccess && (
-        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-sm flex items-center space-x-2">
+        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs sm:text-sm flex items-center space-x-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{savedSuccess}</span>
         </div>
       )}
 
-      {/* Main Settings Form */}
-      <form onSubmit={handleSave} className="space-y-6">
-        {/* Meta Platform API Credentials */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-white flex items-center space-x-2">
-              <KeyRound className="w-4 h-4 text-blue-400" />
-              <span>Custom Meta &amp; LinkedIn OAuth Credentials (Optional Override)</span>
-            </h3>
-            {canUseCustomAppKeys ? (
-              <span className="text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
-                Unlocked (Custom Override)
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onUpgradePlan && onUpgradePlan()}
-                className="inline-flex items-center space-x-1 text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold hover:bg-amber-500/25 transition"
-              >
-                <Lock className="w-3 h-3" />
-                <span>Agency Tier Required (Click to Upgrade)</span>
-              </button>
-            )}
-          </div>
-          <p className="text-xs text-slate-400">
-            Note: By default the platform master credentials handle webhooks. You can enter your custom Meta App ID, WhatsApp WABA ID, and LinkedIn OAuth Client ID/Secret below if you run dedicated custom apps.
-          </p>
-
-          <fieldset disabled={!canUseCustomAppKeys} className={`space-y-4 ${!canUseCustomAppKeys ? 'opacity-50 pointer-events-none select-none' : ''}`}>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                Meta App ID (FB / IG / WA)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. 15928394018234"
-                value={metaAppId}
-                onChange={(e) => setMetaAppId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                Meta App Secret
-              </label>
-              <input
-                type="password"
-                placeholder="••••••••••••••••••••••••••••••••"
-                value={metaAppSecret}
-                onChange={(e) => setMetaAppSecret(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                WhatsApp Business Account (WABA) ID
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. 102938475610293"
-                value={whatsappWabaId}
-                onChange={(e) => setWhatsappWabaId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800/60">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                LinkedIn OAuth Client ID
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. 77x9k2m1p4q8w"
-                value={linkedinClientId}
-                onChange={(e) => setLinkedinClientId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-                LinkedIn OAuth Client Secret
-              </label>
-              <input
-                type="password"
-                placeholder="••••••••••••••••••••••••"
-                value={linkedinClientSecret}
-                onChange={(e) => setLinkedinClientSecret(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
-              />
-            </div>
-          </div>
-          </fieldset>
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs sm:text-sm flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
         </div>
+      )}
 
-        {/* Gemini API Key */}
-        <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center space-x-2">
-              <Bot className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-base font-bold text-white">Custom Google Gemini AI API Key</h3>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                geminiApiKey.trim()
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : (rawPlanTier === 'free' || rawPlanTier === 'starter')
-                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                    : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-              }`}>
-                {geminiApiKey.trim()
-                  ? 'Using Your BYOK Key'
-                  : (rawPlanTier === 'free' || rawPlanTier === 'starter')
-                    ? 'BYOK Key Required for AI on Free & Starter'
-                    : 'Using Platform Master Default'}
-              </span>
-            </div>
-            <div className="flex items-center space-x-3">
-              {geminiApiKey.trim() && (
+      {/* Section 1: Google Drive & Google Sheets Setup */}
+      <form onSubmit={handleSaveSheetAndDrive} className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-400" />
+              <h3 className="text-base font-bold text-white">Connect Google Drive &amp; Content Sheet</h3>
+              {!canUseDriveSync && (
                 <button
                   type="button"
-                  onClick={handleDeleteGeminiKey}
-                  className="text-xs text-rose-400 hover:text-rose-300 font-bold"
+                  onClick={() => onUpgradePlan && onUpgradePlan()}
+                  className="inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold hover:bg-amber-500/25 transition"
                 >
-                  Delete Key &amp; Use Master Default
+                  <Lock className="w-3 h-3" />
+                  <span>Starter+ Required for Drive Sync</span>
                 </button>
               )}
-              <a
-                href="https://aistudio.google.com/apikey"
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-indigo-400 hover:text-indigo-300 inline-flex items-center space-x-1"
-              >
-                <span>Get Free Key</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
             </div>
+            <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+              Sign in with Google Drive to select or auto-create your Content Sheet &amp; Photos Folder for the Auto-Post Scheduler, or paste their links below.
+            </p>
           </div>
-          <p className="text-xs text-slate-400">
-            {(rawPlanTier === 'free' || rawPlanTier === 'starter')
-              ? 'Free Trial & Starter Growth packages require your own Google AI Studio Gemini API Key for AI fallback replies (Flow Mode remains free with 0 AI tokens). Upgrade to Business Pro or higher to include Platform Master AI.'
-              : 'Optional: Enter your own Google AI Studio Gemini API Key to override the platform master key. If you leave it empty, Platform Master AI runs automatically on your plan.'}
+
+          {googleSession ? (
+            <div className="flex items-center space-x-2 shrink-0">
+              <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                {googleSession.email || 'Google Connected'}
+              </span>
+              <button
+                type="button"
+                onClick={() => refreshGoogleWorkspaceLists(googleSession.accessToken)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                title="Refresh Drive Items"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${googleBusy ? 'animate-spin' : ''}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveGoogleSession(storageUid, null);
+                  setGoogleSession(null);
+                  window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
+                }}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400"
+                title="Disconnect Google"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleConnectGoogleDrive}
+              disabled={googleBusy}
+              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-md shadow-emerald-600/25 shrink-0"
+            >
+              <FolderGit2 className="w-4 h-4" />
+              <span>{googleBusy ? 'Connecting...' : 'Sign in with Google Drive'}</span>
+            </button>
+          )}
+        </div>
+
+        {!googleClientId && (
+          <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Google OAuth Client ID (Auto-inherited from Master Admin or enter here)
+            </label>
+            <input
+              type="text"
+              value={googleClientId}
+              onChange={(e) => {
+                setGoogleClientId(e.target.value);
+                localStorage.setItem('saas_google_client_id', e.target.value.trim());
+              }}
+              placeholder="1234567890-abcxyz.apps.googleusercontent.com"
+              className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Google Sheet (Content Queue)</span>
+              </label>
+              {googleSession && (
+                <button
+                  type="button"
+                  onClick={handleAutoCreateContentSheet}
+                  disabled={googleBusy}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Create New Sheet</span>
+                </button>
+              )}
+            </div>
+
+            {googleSession && driveSheets.length > 0 && (
+              <select
+                value={driveSheets.find((s) => googleSheetLink.includes(s.id))?.id || ''}
+                onChange={(e) => {
+                  const selected = driveSheets.find((s) => s.id === e.target.value);
+                  if (selected) {
+                    setGoogleSheetLink(selected.webViewLink || `https://docs.google.com/spreadsheets/d/${selected.id}/edit`);
+                  }
+                }}
+                className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-emerald-500/30 text-emerald-300 text-xs focus:outline-none focus:border-emerald-500"
+              >
+                <option value="">Select existing Google Sheet from Drive...</option>
+                {driveSheets.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            )}
+
+            <input
+              type="text"
+              value={googleSheetLink}
+              onChange={(e) => setGoogleSheetLink(e.target.value)}
+              placeholder="https://docs.google.com/spreadsheets/d/..."
+              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
+                <FolderGit2 className="w-3.5 h-3.5 text-amber-400" />
+                <span>Google Drive Folder (Uploaded Photos)</span>
+              </label>
+              {googleSession && (
+                <button
+                  type="button"
+                  onClick={handleAutoCreateDriveFolder}
+                  disabled={googleBusy}
+                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[11px] font-bold transition"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Create New Folder</span>
+                </button>
+              )}
+            </div>
+
+            {googleSession && driveFolders.length > 0 && (
+              <select
+                value={driveFolders.find((f) => googleDriveFolderLink.includes(f.id))?.id || ''}
+                onChange={(e) => {
+                  const selected = driveFolders.find((f) => f.id === e.target.value);
+                  if (selected) {
+                    setGoogleDriveFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
+                  }
+                }}
+                className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-amber-500/30 text-amber-300 text-xs focus:outline-none focus:border-amber-500"
+              >
+                <option value="">Select existing Drive Folder...</option>
+                {driveFolders.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            )}
+
+            <input
+              type="text"
+              value={googleDriveFolderLink}
+              onChange={(e) => setGoogleDriveFolderLink(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/..."
+              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
+          <p className="text-[11px] text-slate-400">
+            Auto-share Editor target for n8n sync: <span className="text-indigo-300 font-mono">{n8nSheetsEmail}</span>
           </p>
+          <button
+            type="submit"
+            disabled={savingGoogleLinks}
+            className="inline-flex items-center justify-center space-x-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-lg shadow-emerald-600/25 shrink-0 disabled:opacity-60"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingGoogleLinks ? 'Saving...' : 'Save Sheet & Drive Links'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Section 2: Custom Google Gemini AI API Key (BYOK) */}
+      <form onSubmit={handleSaveGeminiKey} className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center space-x-2">
+            <Bot className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-base font-bold text-white">Custom Google Gemini AI API Key</h3>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+              geminiApiKey.trim()
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : (rawPlanTier === 'free' || rawPlanTier === 'starter')
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                  : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+            }`}>
+              {geminiApiKey.trim()
+                ? 'Using Your BYOK Key'
+                : (rawPlanTier === 'free' || rawPlanTier === 'starter')
+                  ? 'BYOK Key Required for AI on Free & Starter'
+                  : 'Using Platform Master Default'}
+            </span>
+          </div>
+          <div className="flex items-center space-x-3">
+            {geminiApiKey.trim() && (
+              <button
+                type="button"
+                onClick={handleDeleteGeminiKey}
+                className="inline-flex items-center space-x-1 text-xs text-rose-400 hover:text-rose-300 font-bold"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Key</span>
+              </button>
+            )}
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-indigo-400 hover:text-indigo-300 inline-flex items-center space-x-1"
+            >
+              <span>Get Free Key</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-400">
+          {(rawPlanTier === 'free' || rawPlanTier === 'starter')
+            ? 'Free Trial & Starter Growth packages require your own Google AI Studio Gemini API Key for AI fallback replies (Flow Mode remains free with 0 AI tokens). Upgrade to Business Pro or higher to include Platform Master AI.'
+            : 'Optional: Enter your own Google AI Studio Gemini API Key to override the platform master key. If you leave it empty, Platform Master AI runs automatically on your plan.'}
+        </p>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
           <input
             type="password"
             placeholder="AIzaSy... (Your own Google AI Studio Key)"
             value={geminiApiKey}
             onChange={(e) => setGeminiApiKey(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono transition"
           />
-        </div>
-
-        <div className="flex items-center justify-between pt-2">
-          <button
-            type="button"
-            onClick={handleResetToDefaults}
-            className="inline-flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition border border-slate-700"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Discard Custom &amp; Reset to Defaults</span>
-          </button>
-
           <button
             type="submit"
-            className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/30"
+            disabled={savingGemini}
+            className="inline-flex items-center justify-center space-x-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-lg shadow-indigo-600/30 shrink-0 disabled:opacity-60"
           >
-            <Save className="w-4 h-4" />
-            <span>Save Custom Credentials</span>
+            <Sparkles className="w-4 h-4" />
+            <span>{savingGemini ? 'Saving...' : 'Save Gemini Key'}</span>
           </button>
         </div>
       </form>
