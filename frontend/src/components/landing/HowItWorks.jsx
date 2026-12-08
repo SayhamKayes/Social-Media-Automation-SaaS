@@ -13,7 +13,7 @@ export default function HowItWorks({ howConfig = DEFAULT_LANDING_CONFIG.howItWor
   const steps = Array.isArray(h.steps) && h.steps.length > 0 ? h.steps : DEFAULT_LANDING_CONFIG.howItWorks.steps;
 
   return (
-    <section id="how-it-works" className="py-24">
+    <section id="how-it-works" className="py-24 bg-[#070D1F] border-t border-white/5">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h2 className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400">{h.eyebrow}</h2>
