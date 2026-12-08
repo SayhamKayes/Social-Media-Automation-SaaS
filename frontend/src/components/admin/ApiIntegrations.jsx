@@ -23,6 +23,8 @@ import {
   listUserDriveFolders,
   createAutoPostSpreadsheet,
   ensureAutoReplyDriveHierarchy,
+  ensureAutoReplyContentSheet,
+  ensureContentTabOnSpreadsheet,
   shareDriveFilesBatch
 } from '../../lib/googleWorkspaceApi';
 
@@ -45,7 +47,7 @@ export default function ApiIntegrations({
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [savingGemini, setSavingGemini] = useState(false);
 
-  /* Google Drive (Upcoming Post + Posted Content) & Google Sheets Connection */
+  /* Saved Sheet & Drive Folder Links (stored silently in state/DB, inputs show placeholders unless typing manually) */
   const [googleSheetLink, setGoogleSheetLink] = useState(
     () => localStorage.getItem('saas_user_sheet_link') || ''
   );
@@ -55,6 +57,10 @@ export default function ApiIntegrations({
   const [postedFolderLink, setPostedFolderLink] = useState(
     () => localStorage.getItem('saas_user_drive_posted_link') || ''
   );
+  const [manualSheetInput, setManualSheetInput] = useState('');
+  const [manualUpcomingInput, setManualUpcomingInput] = useState('');
+  const [manualPostedInput, setManualPostedInput] = useState('');
+
   const [googleClientId, setGoogleClientId] = useState(
     () => import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem('saas_google_client_id') || ''
   );
@@ -158,54 +164,6 @@ export default function ApiIntegrations({
     }
   };
 
-  const handleConnectGoogleDrive = async () => {
-    setErrorMsg('');
-    setSavedSuccess('');
-    if (!googleClientId.trim()) {
-      setErrorMsg('Please ask Super Admin to set Google OAuth Client ID in Master APIs & Gateway, or enter it below.');
-      return;
-    }
-    setGoogleBusy(true);
-    try {
-      const sess = await connectGoogleDriveAndSheets(googleClientId.trim(), storageUid);
-      setGoogleSession(sess);
-
-      const [sheetsList, hierarchy] = await Promise.all([
-        listUserSpreadsheets(sess.accessToken),
-        ensureAutoReplyDriveHierarchy(sess.accessToken, n8nSheetsEmail)
-      ]);
-      setDriveSheets(sheetsList);
-      setDriveFolders(hierarchy.foldersList || []);
-
-      const nextUpcoming = hierarchy.upcomingUrl;
-      const nextPosted = hierarchy.postedUrl;
-      const shouldAutoAssign =
-        !upcomingFolderLink.trim() ||
-        !postedFolderLink.trim() ||
-        hierarchy.createdAny ||
-        upcomingFolderLink.includes(hierarchy.rootFolder.id);
-
-      if (shouldAutoAssign) {
-        setUpcomingFolderLink(nextUpcoming);
-        setPostedFolderLink(nextPosted);
-        await syncSheetAndDriveToDb(googleSheetLink.trim(), nextUpcoming, nextPosted);
-      } else {
-        window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
-      }
-
-      setSavedSuccess(
-        hierarchy.createdAny
-          ? `Google Drive connected (${sess.email || 'Active'}) & created Upcoming Post + Posted Content folders inside "${hierarchy.rootFolder.name}"!`
-          : `Google Drive connected (${sess.email || 'Active'})! Existing "${hierarchy.rootFolder.name}" folders linked.`
-      );
-      setTimeout(() => setSavedSuccess(''), 4500);
-    } catch (err) {
-      setErrorMsg(err.message || 'Google Drive Sign-In cancelled or failed.');
-    } finally {
-      setGoogleBusy(false);
-    }
-  };
-
   const syncSheetAndDriveToDb = async (sheetUrl, upcomingUrl, postedUrl) => {
     if (sheetUrl) localStorage.setItem('saas_user_sheet_link', sheetUrl);
     else localStorage.removeItem('saas_user_sheet_link');
@@ -236,6 +194,58 @@ export default function ApiIntegrations({
     window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
   };
 
+  /* Sign in with Google Drive -> Auto-create/link Content Sheet + Upcoming Post & Posted Content folders */
+  const handleConnectGoogleDrive = async () => {
+    setErrorMsg('');
+    setSavedSuccess('');
+    if (!googleClientId.trim()) {
+      setErrorMsg('Please ask Super Admin to set Google OAuth Client ID in Master APIs & Gateway, or enter it below.');
+      return;
+    }
+    setGoogleBusy(true);
+    try {
+      const sess = await connectGoogleDriveAndSheets(googleClientId.trim(), storageUid);
+      setGoogleSession(sess);
+
+      const [sheetsList, hierarchy] = await Promise.all([
+        listUserSpreadsheets(sess.accessToken),
+        ensureAutoReplyDriveHierarchy(sess.accessToken, n8nSheetsEmail)
+      ]);
+      const sheetRes = await ensureAutoReplyContentSheet(sess.accessToken, n8nSheetsEmail, sheetsList);
+
+      setDriveSheets(sheetRes.sheetsList || sheetsList);
+      setDriveFolders(hierarchy.foldersList || []);
+
+      const nextSheet = !googleSheetLink.trim() ? sheetRes.webViewLink : googleSheetLink.trim();
+      const shouldUpdateFolders =
+        !upcomingFolderLink.trim() ||
+        !postedFolderLink.trim() ||
+        hierarchy.createdAny ||
+        upcomingFolderLink.includes(hierarchy.rootFolder.id);
+      const nextUpcoming = shouldUpdateFolders ? hierarchy.upcomingUrl : upcomingFolderLink.trim();
+      const nextPosted = shouldUpdateFolders ? hierarchy.postedUrl : postedFolderLink.trim();
+
+      setGoogleSheetLink(nextSheet);
+      setUpcomingFolderLink(nextUpcoming);
+      setPostedFolderLink(nextPosted);
+      await syncSheetAndDriveToDb(nextSheet, nextUpcoming, nextPosted);
+
+      const createdParts = [];
+      if (sheetRes.created) createdParts.push('Content Queue Sheet');
+      if (hierarchy.createdAny) createdParts.push('Upcoming Post & Posted Content folders');
+      setSavedSuccess(
+        createdParts.length > 0
+          ? `Google Drive connected (${sess.email || 'Active'}) & auto-created ${createdParts.join(' + ')}!`
+          : `Google Drive connected (${sess.email || 'Active'})! Existing Content Sheet & Drive folders linked.`
+      );
+      setTimeout(() => setSavedSuccess(''), 5000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Google Drive Sign-In cancelled or failed.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
   const handleAutoCreateContentSheet = async () => {
     if (!googleSession?.accessToken) return;
     setGoogleBusy(true);
@@ -249,12 +259,9 @@ export default function ApiIntegrations({
       );
       setDriveSheets((prev) => [created, ...prev]);
       setGoogleSheetLink(created.webViewLink);
+      setManualSheetInput('');
       await syncSheetAndDriveToDb(created.webViewLink, upcomingFolderLink.trim(), postedFolderLink.trim());
-      setSavedSuccess(
-        created.sharedWithN8n
-          ? `Created "${created.name}", shared Editor access with n8n (${n8nSheetsEmail}), and saved!`
-          : `Created "${created.name}" and linked automatically!`
-      );
+      setSavedSuccess(`Created "${created.name}" and linked automatically!`);
       setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
       setErrorMsg(err.message || 'Could not create Google Sheet.');
@@ -277,10 +284,12 @@ export default function ApiIntegrations({
 
       setUpcomingFolderLink(nextUpcoming);
       setPostedFolderLink(nextPosted);
+      setManualUpcomingInput('');
+      setManualPostedInput('');
       await syncSheetAndDriveToDb(googleSheetLink.trim(), nextUpcoming, nextPosted);
 
       setSavedSuccess(
-        `Synced "Upcoming Post" & "Posted Content" inside "${hierarchy.rootFolder.name}" and shared Editor access with n8n (${n8nSheetsEmail})!`
+        `Synced "Upcoming Post" & "Posted Content" inside "${hierarchy.rootFolder.name}" cleanly!`
       );
       setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
@@ -296,10 +305,22 @@ export default function ApiIntegrations({
     setSavedSuccess('');
     setSavingGoogleLinks(true);
     try {
-      const cleanSheet = googleSheetLink.trim();
-      const cleanUpcoming = upcomingFolderLink.trim();
-      const cleanPosted = postedFolderLink.trim();
+      const cleanSheet = (manualSheetInput.trim() || googleSheetLink.trim());
+      const cleanUpcoming = (manualUpcomingInput.trim() || upcomingFolderLink.trim());
+      const cleanPosted = (manualPostedInput.trim() || postedFolderLink.trim());
+
+      setGoogleSheetLink(cleanSheet);
+      setUpcomingFolderLink(cleanUpcoming);
+      setPostedFolderLink(cleanPosted);
+
+      if (googleSession?.accessToken && cleanSheet) {
+        await ensureContentTabOnSpreadsheet(googleSession.accessToken, cleanSheet);
+      }
+
       await syncSheetAndDriveToDb(cleanSheet, cleanUpcoming, cleanPosted);
+      setManualSheetInput('');
+      setManualUpcomingInput('');
+      setManualPostedInput('');
 
       let autoShareNote = '';
       if (googleSession?.accessToken && n8nSheetsEmail) {
@@ -309,9 +330,7 @@ export default function ApiIntegrations({
           n8nSheetsEmail
         );
         if (shareRes.sharedCount > 0) {
-          autoShareNote = ` Auto-shared Editor access with n8n (${n8nSheetsEmail}).`;
-        } else if (shareRes.manualIds.length > 0) {
-          autoShareNote = ` Remember to share the Sheet/Folders as Editor with ${n8nSheetsEmail}.`;
+          autoShareNote = ` Editor access synced.`;
         }
       }
 
@@ -385,13 +404,17 @@ export default function ApiIntegrations({
   const isSheetConnected = Boolean(googleSheetLink.trim());
   const isDriveConnected = Boolean(googleSession?.accessToken || upcomingFolderLink.trim() || postedFolderLink.trim());
 
+  const linkedSheetName = driveSheets.find((s) => googleSheetLink.includes(s.id))?.name || '';
+  const linkedUpcomingName = driveFolders.find((f) => upcomingFolderLink.includes(f.id))?.name || '';
+  const linkedPostedName = driveFolders.find((f) => postedFolderLink.includes(f.id))?.name || '';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">Google Drive, Sheets &amp; AI API</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Connect your Content Sheet and Upcoming/Posted Drive Folders for Auto-Posting, plus your optional Gemini AI Key (BYOK).
+            Connect Google Drive once to auto-create your Content Sheet and Upcoming/Posted folders, and manage your optional Gemini AI Key (BYOK).
           </p>
         </div>
 
@@ -448,7 +471,7 @@ export default function ApiIntegrations({
               )}
             </div>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              Uploaded photos go into <strong>Upcoming Post</strong> for scheduled posts, and automatically move into <strong>Posted Content</strong> once published.
+              Sign in with Google Drive to auto-create your <strong>Content Sheet</strong>, <strong>Upcoming Post</strong>, and <strong>Posted Content</strong> folders inside <strong>AutoReply AI Social Photos</strong>.
             </p>
           </div>
 
@@ -464,7 +487,7 @@ export default function ApiIntegrations({
                 className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[11px] font-bold transition"
               >
                 <Plus className="w-3 h-3" />
-                <span>Create Both Drive Folders</span>
+                <span>Sync Both Folders</span>
               </button>
               <button
                 type="button"
@@ -520,10 +543,15 @@ export default function ApiIntegrations({
 
         {/* Content Sheet Picker */}
         <div>
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
               <span>Google Sheet (Content Queue &amp; Status Sync)</span>
+              {isSheetConnected && (
+                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] normal-case font-bold">
+                  {linkedSheetName ? `Linked: ${linkedSheetName}` : 'Linked'}
+                </span>
+              )}
             </label>
             {googleSession && (
               <button
@@ -541,10 +569,14 @@ export default function ApiIntegrations({
           {googleSession && driveSheets.length > 0 && (
             <select
               value={driveSheets.find((s) => googleSheetLink.includes(s.id))?.id || ''}
-              onChange={(e) => {
+              onChange={async (e) => {
                 const selected = driveSheets.find((s) => s.id === e.target.value);
                 if (selected) {
-                  setGoogleSheetLink(selected.webViewLink || `https://docs.google.com/spreadsheets/d/${selected.id}/edit`);
+                  const url = selected.webViewLink || `https://docs.google.com/spreadsheets/d/${selected.id}/edit`;
+                  setGoogleSheetLink(url);
+                  setManualSheetInput('');
+                  await ensureContentTabOnSpreadsheet(googleSession.accessToken, selected.id);
+                  await syncSheetAndDriveToDb(url, upcomingFolderLink.trim(), postedFolderLink.trim());
                 }
               }}
               className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-emerald-500/30 text-emerald-300 text-xs focus:outline-none focus:border-emerald-500"
@@ -558,9 +590,13 @@ export default function ApiIntegrations({
 
           <input
             type="text"
-            value={googleSheetLink}
-            onChange={(e) => setGoogleSheetLink(e.target.value)}
-            placeholder="https://docs.google.com/spreadsheets/d/..."
+            value={manualSheetInput}
+            onChange={(e) => setManualSheetInput(e.target.value)}
+            placeholder={
+              isSheetConnected
+                ? 'Content Sheet is linked cleanly (Paste a different Google Sheet link here to override)'
+                : 'Your Google Sheet link will be placed here (e.g. https://docs.google.com/spreadsheets/d/...)'
+            }
             className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
           />
         </div>
@@ -568,10 +604,15 @@ export default function ApiIntegrations({
         {/* Two Drive Folders: Upcoming Post & Posted Content */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
                 <FolderGit2 className="w-3.5 h-3.5 text-amber-400" />
                 <span>Upcoming Post Folder</span>
+                {upcomingFolderLink.trim() && (
+                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] normal-case font-bold">
+                    {linkedUpcomingName || 'Linked'}
+                  </span>
+                )}
               </label>
               {googleSession && (
                 <button
@@ -581,7 +622,7 @@ export default function ApiIntegrations({
                   className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[10px] font-bold transition"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Create Upcoming</span>
+                  <span>Sync Upcoming</span>
                 </button>
               )}
             </div>
@@ -589,10 +630,13 @@ export default function ApiIntegrations({
             {googleSession && driveFolders.length > 0 && (
               <select
                 value={driveFolders.find((f) => upcomingFolderLink.includes(f.id))?.id || ''}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const selected = driveFolders.find((f) => f.id === e.target.value);
                   if (selected) {
-                    setUpcomingFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
+                    const url = selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`;
+                    setUpcomingFolderLink(url);
+                    setManualUpcomingInput('');
+                    await syncSheetAndDriveToDb(googleSheetLink.trim(), url, postedFolderLink.trim());
                   }
                 }}
                 className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-amber-500/30 text-amber-300 text-xs focus:outline-none focus:border-amber-500"
@@ -606,18 +650,27 @@ export default function ApiIntegrations({
 
             <input
               type="text"
-              value={upcomingFolderLink}
-              onChange={(e) => setUpcomingFolderLink(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/... (Upcoming Post)"
+              value={manualUpcomingInput}
+              onChange={(e) => setManualUpcomingInput(e.target.value)}
+              placeholder={
+                upcomingFolderLink.trim()
+                  ? 'Upcoming Post folder linked cleanly (Paste custom URL to override)'
+                  : 'Your Upcoming Post folder link will be placed here (e.g. https://drive.google.com/drive/folders/...)'
+              }
               className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-amber-500"
             />
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
                 <FolderGit2 className="w-3.5 h-3.5 text-indigo-400" />
                 <span>Posted Content Folder</span>
+                {postedFolderLink.trim() && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-[10px] normal-case font-bold">
+                    {linkedPostedName || 'Linked'}
+                  </span>
+                )}
               </label>
               {googleSession && (
                 <button
@@ -627,7 +680,7 @@ export default function ApiIntegrations({
                   className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-[10px] font-bold transition"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Create Posted</span>
+                  <span>Sync Posted</span>
                 </button>
               )}
             </div>
@@ -635,10 +688,13 @@ export default function ApiIntegrations({
             {googleSession && driveFolders.length > 0 && (
               <select
                 value={driveFolders.find((f) => postedFolderLink.includes(f.id))?.id || ''}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const selected = driveFolders.find((f) => f.id === e.target.value);
                   if (selected) {
-                    setPostedFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
+                    const url = selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`;
+                    setPostedFolderLink(url);
+                    setManualPostedInput('');
+                    await syncSheetAndDriveToDb(googleSheetLink.trim(), upcomingFolderLink.trim(), url);
                   }
                 }}
                 className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-indigo-500/30 text-indigo-300 text-xs focus:outline-none focus:border-indigo-500"
@@ -652,9 +708,13 @@ export default function ApiIntegrations({
 
             <input
               type="text"
-              value={postedFolderLink}
-              onChange={(e) => setPostedFolderLink(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/... (Posted Content)"
+              value={manualPostedInput}
+              onChange={(e) => setManualPostedInput(e.target.value)}
+              placeholder={
+                postedFolderLink.trim()
+                  ? 'Posted Content folder linked cleanly (Paste custom URL to override)'
+                  : 'Your Posted Content folder link will be placed here (e.g. https://drive.google.com/drive/folders/...)'
+              }
               className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -662,7 +722,7 @@ export default function ApiIntegrations({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
           <p className="text-[11px] text-slate-400">
-            Auto-share Editor target for n8n sync: <span className="text-indigo-300 font-mono">{n8nSheetsEmail}</span>
+            Business &amp; Sheets AI spreadsheet also works here cleanly (a <code className="text-emerald-300">Content</code> tab is auto-added).
           </p>
           <button
             type="submit"
