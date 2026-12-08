@@ -22,7 +22,7 @@ import {
   listUserSpreadsheets,
   listUserDriveFolders,
   createAutoPostSpreadsheet,
-  createDriveFolder,
+  ensureAutoReplyDriveHierarchy,
   shareDriveFilesBatch
 } from '../../lib/googleWorkspaceApi';
 
@@ -169,10 +169,36 @@ export default function ApiIntegrations({
     try {
       const sess = await connectGoogleDriveAndSheets(googleClientId.trim(), storageUid);
       setGoogleSession(sess);
-      await refreshGoogleWorkspaceLists(sess.accessToken, false);
-      window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
-      setSavedSuccess(`Google Drive connected (${sess.email || 'Active'})!`);
-      setTimeout(() => setSavedSuccess(''), 3500);
+
+      const [sheetsList, hierarchy] = await Promise.all([
+        listUserSpreadsheets(sess.accessToken),
+        ensureAutoReplyDriveHierarchy(sess.accessToken, n8nSheetsEmail)
+      ]);
+      setDriveSheets(sheetsList);
+      setDriveFolders(hierarchy.foldersList || []);
+
+      const nextUpcoming = hierarchy.upcomingUrl;
+      const nextPosted = hierarchy.postedUrl;
+      const shouldAutoAssign =
+        !upcomingFolderLink.trim() ||
+        !postedFolderLink.trim() ||
+        hierarchy.createdAny ||
+        upcomingFolderLink.includes(hierarchy.rootFolder.id);
+
+      if (shouldAutoAssign) {
+        setUpcomingFolderLink(nextUpcoming);
+        setPostedFolderLink(nextPosted);
+        await syncSheetAndDriveToDb(googleSheetLink.trim(), nextUpcoming, nextPosted);
+      } else {
+        window.dispatchEvent(new CustomEvent('saas-google-links-updated'));
+      }
+
+      setSavedSuccess(
+        hierarchy.createdAny
+          ? `Google Drive connected (${sess.email || 'Active'}) & created Upcoming Post + Posted Content folders inside "${hierarchy.rootFolder.name}"!`
+          : `Google Drive connected (${sess.email || 'Active'})! Existing "${hierarchy.rootFolder.name}" folders linked.`
+      );
+      setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
       setErrorMsg(err.message || 'Google Drive Sign-In cancelled or failed.');
     } finally {
@@ -243,31 +269,18 @@ export default function ApiIntegrations({
     setErrorMsg('');
     setSavedSuccess('');
     try {
-      let nextUpcoming = upcomingFolderLink.trim();
-      let nextPosted = postedFolderLink.trim();
-      const createdFolders = [];
+      const hierarchy = await ensureAutoReplyDriveHierarchy(googleSession.accessToken, n8nSheetsEmail);
+      setDriveFolders(hierarchy.foldersList || []);
 
-      if (target === 'upcoming' || target === 'both') {
-        const up = await createDriveFolder(googleSession.accessToken, 'Upcoming Post', n8nSheetsEmail);
-        nextUpcoming = up.webViewLink || `https://drive.google.com/drive/folders/${up.id}`;
-        createdFolders.push(up);
-      }
-      if (target === 'posted' || target === 'both') {
-        const po = await createDriveFolder(googleSession.accessToken, 'Posted Content', n8nSheetsEmail);
-        nextPosted = po.webViewLink || `https://drive.google.com/drive/folders/${po.id}`;
-        createdFolders.push(po);
-      }
+      const nextUpcoming = (target === 'upcoming' || target === 'both') ? hierarchy.upcomingUrl : upcomingFolderLink.trim();
+      const nextPosted = (target === 'posted' || target === 'both') ? hierarchy.postedUrl : postedFolderLink.trim();
 
-      setDriveFolders((prev) => [...createdFolders, ...prev]);
       setUpcomingFolderLink(nextUpcoming);
       setPostedFolderLink(nextPosted);
       await syncSheetAndDriveToDb(googleSheetLink.trim(), nextUpcoming, nextPosted);
 
-      const allShared = createdFolders.every((f) => f.sharedWithN8n);
       setSavedSuccess(
-        allShared
-          ? `Created ${createdFolders.map((f) => `"${f.name}"`).join(' & ')} folders, shared Editor access with n8n (${n8nSheetsEmail}), and saved!`
-          : `Created ${createdFolders.map((f) => `"${f.name}"`).join(' & ')} folders and linked automatically!`
+        `Synced "Upcoming Post" & "Posted Content" inside "${hierarchy.rootFolder.name}" and shared Editor access with n8n (${n8nSheetsEmail})!`
       );
       setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
