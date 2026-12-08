@@ -45,12 +45,15 @@ export default function ApiIntegrations({
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [savingGemini, setSavingGemini] = useState(false);
 
-  /* Google Drive & Google Sheets Connection */
+  /* Google Drive (Upcoming Post + Posted Content) & Google Sheets Connection */
   const [googleSheetLink, setGoogleSheetLink] = useState(
     () => localStorage.getItem('saas_user_sheet_link') || ''
   );
-  const [googleDriveFolderLink, setGoogleDriveFolderLink] = useState(
-    () => localStorage.getItem('saas_user_drive_link') || ''
+  const [upcomingFolderLink, setUpcomingFolderLink] = useState(
+    () => localStorage.getItem('saas_user_drive_upcoming_link') || localStorage.getItem('saas_user_drive_link') || ''
+  );
+  const [postedFolderLink, setPostedFolderLink] = useState(
+    () => localStorage.getItem('saas_user_drive_posted_link') || ''
   );
   const [googleClientId, setGoogleClientId] = useState(
     () => import.meta.env.VITE_GOOGLE_CLIENT_ID || localStorage.getItem('saas_google_client_id') || ''
@@ -97,11 +100,25 @@ export default function ApiIntegrations({
             if (sl) localStorage.setItem('saas_user_sheet_link', sl);
             else localStorage.removeItem('saas_user_sheet_link');
           }
-          if (Object.prototype.hasOwnProperty.call(map, `user_drive_link_${userId}`)) {
-            const dl = (map[`user_drive_link_${userId}`] || '').trim();
-            setGoogleDriveFolderLink(dl);
-            if (dl) localStorage.setItem('saas_user_drive_link', dl);
-            else localStorage.removeItem('saas_user_drive_link');
+          const upcomingVal = (map[`user_drive_upcoming_link_${userId}`] ?? map[`user_drive_link_${userId}`] ?? '').trim();
+          if (
+            Object.prototype.hasOwnProperty.call(map, `user_drive_upcoming_link_${userId}`) ||
+            Object.prototype.hasOwnProperty.call(map, `user_drive_link_${userId}`)
+          ) {
+            setUpcomingFolderLink(upcomingVal);
+            if (upcomingVal) {
+              localStorage.setItem('saas_user_drive_upcoming_link', upcomingVal);
+              localStorage.setItem('saas_user_drive_link', upcomingVal);
+            } else {
+              localStorage.removeItem('saas_user_drive_upcoming_link');
+              localStorage.removeItem('saas_user_drive_link');
+            }
+          }
+          if (Object.prototype.hasOwnProperty.call(map, `user_drive_posted_link_${userId}`)) {
+            const pl = (map[`user_drive_posted_link_${userId}`] || '').trim();
+            setPostedFolderLink(pl);
+            if (pl) localStorage.setItem('saas_user_drive_posted_link', pl);
+            else localStorage.removeItem('saas_user_drive_posted_link');
           }
         }
       } catch (err) {
@@ -163,26 +180,29 @@ export default function ApiIntegrations({
     }
   };
 
-  const syncSheetAndDriveToDb = async (sheetUrl, driveUrl) => {
+  const syncSheetAndDriveToDb = async (sheetUrl, upcomingUrl, postedUrl) => {
     if (sheetUrl) localStorage.setItem('saas_user_sheet_link', sheetUrl);
     else localStorage.removeItem('saas_user_sheet_link');
 
-    if (driveUrl) localStorage.setItem('saas_user_drive_link', driveUrl);
-    else localStorage.removeItem('saas_user_drive_link');
+    if (upcomingUrl) {
+      localStorage.setItem('saas_user_drive_upcoming_link', upcomingUrl);
+      localStorage.setItem('saas_user_drive_link', upcomingUrl);
+    } else {
+      localStorage.removeItem('saas_user_drive_upcoming_link');
+      localStorage.removeItem('saas_user_drive_link');
+    }
+
+    if (postedUrl) localStorage.setItem('saas_user_drive_posted_link', postedUrl);
+    else localStorage.removeItem('saas_user_drive_posted_link');
 
     if (isSupabaseConfigured() && userId) {
+      const nowIso = new Date().toISOString();
       await supabase.from('platform_settings').upsert(
         [
-          {
-            setting_key: `user_sheet_link_${userId}`,
-            setting_value: sheetUrl,
-            updated_at: new Date().toISOString()
-          },
-          {
-            setting_key: `user_drive_link_${userId}`,
-            setting_value: driveUrl,
-            updated_at: new Date().toISOString()
-          }
+          { setting_key: `user_sheet_link_${userId}`, setting_value: sheetUrl, updated_at: nowIso },
+          { setting_key: `user_drive_link_${userId}`, setting_value: upcomingUrl, updated_at: nowIso },
+          { setting_key: `user_drive_upcoming_link_${userId}`, setting_value: upcomingUrl, updated_at: nowIso },
+          { setting_key: `user_drive_posted_link_${userId}`, setting_value: postedUrl, updated_at: nowIso }
         ],
         { onConflict: 'setting_key' }
       );
@@ -203,7 +223,7 @@ export default function ApiIntegrations({
       );
       setDriveSheets((prev) => [created, ...prev]);
       setGoogleSheetLink(created.webViewLink);
-      await syncSheetAndDriveToDb(created.webViewLink, googleDriveFolderLink.trim());
+      await syncSheetAndDriveToDb(created.webViewLink, upcomingFolderLink.trim(), postedFolderLink.trim());
       setSavedSuccess(
         created.sharedWithN8n
           ? `Created "${created.name}", shared Editor access with n8n (${n8nSheetsEmail}), and saved!`
@@ -217,29 +237,41 @@ export default function ApiIntegrations({
     }
   };
 
-  const handleAutoCreateDriveFolder = async () => {
+  const handleAutoCreateDriveFolders = async (target = 'both') => {
     if (!googleSession?.accessToken) return;
     setGoogleBusy(true);
     setErrorMsg('');
     setSavedSuccess('');
     try {
-      const created = await createDriveFolder(
-        googleSession.accessToken,
-        'AutoReply AI Social Photos',
-        n8nSheetsEmail
-      );
-      setDriveFolders((prev) => [created, ...prev]);
-      const link = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
-      setGoogleDriveFolderLink(link);
-      await syncSheetAndDriveToDb(googleSheetLink.trim(), link);
+      let nextUpcoming = upcomingFolderLink.trim();
+      let nextPosted = postedFolderLink.trim();
+      const createdFolders = [];
+
+      if (target === 'upcoming' || target === 'both') {
+        const up = await createDriveFolder(googleSession.accessToken, 'Upcoming Post', n8nSheetsEmail);
+        nextUpcoming = up.webViewLink || `https://drive.google.com/drive/folders/${up.id}`;
+        createdFolders.push(up);
+      }
+      if (target === 'posted' || target === 'both') {
+        const po = await createDriveFolder(googleSession.accessToken, 'Posted Content', n8nSheetsEmail);
+        nextPosted = po.webViewLink || `https://drive.google.com/drive/folders/${po.id}`;
+        createdFolders.push(po);
+      }
+
+      setDriveFolders((prev) => [...createdFolders, ...prev]);
+      setUpcomingFolderLink(nextUpcoming);
+      setPostedFolderLink(nextPosted);
+      await syncSheetAndDriveToDb(googleSheetLink.trim(), nextUpcoming, nextPosted);
+
+      const allShared = createdFolders.every((f) => f.sharedWithN8n);
       setSavedSuccess(
-        created.sharedWithN8n
-          ? `Created Drive folder "${created.name}", shared with n8n (${n8nSheetsEmail}), and saved!`
-          : `Created Google Drive folder "${created.name}" and linked automatically!`
+        allShared
+          ? `Created ${createdFolders.map((f) => `"${f.name}"`).join(' & ')} folders, shared Editor access with n8n (${n8nSheetsEmail}), and saved!`
+          : `Created ${createdFolders.map((f) => `"${f.name}"`).join(' & ')} folders and linked automatically!`
       );
       setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
-      setErrorMsg(err.message || 'Could not create Google Drive folder.');
+      setErrorMsg(err.message || 'Could not create Google Drive folders.');
     } finally {
       setGoogleBusy(false);
     }
@@ -252,24 +284,25 @@ export default function ApiIntegrations({
     setSavingGoogleLinks(true);
     try {
       const cleanSheet = googleSheetLink.trim();
-      const cleanDrive = googleDriveFolderLink.trim();
-      await syncSheetAndDriveToDb(cleanSheet, cleanDrive);
+      const cleanUpcoming = upcomingFolderLink.trim();
+      const cleanPosted = postedFolderLink.trim();
+      await syncSheetAndDriveToDb(cleanSheet, cleanUpcoming, cleanPosted);
 
       let autoShareNote = '';
       if (googleSession?.accessToken && n8nSheetsEmail) {
         const shareRes = await shareDriveFilesBatch(
           googleSession.accessToken,
-          [cleanSheet, cleanDrive],
+          [cleanSheet, cleanUpcoming, cleanPosted].filter(Boolean),
           n8nSheetsEmail
         );
         if (shareRes.sharedCount > 0) {
           autoShareNote = ` Auto-shared Editor access with n8n (${n8nSheetsEmail}).`;
         } else if (shareRes.manualIds.length > 0) {
-          autoShareNote = ` Remember to share the Sheet/Folder as Editor with ${n8nSheetsEmail}.`;
+          autoShareNote = ` Remember to share the Sheet/Folders as Editor with ${n8nSheetsEmail}.`;
         }
       }
 
-      setSavedSuccess(`Google Sheet & Drive Folder saved and synced!${autoShareNote}`);
+      setSavedSuccess(`Google Sheet & Drive Folders saved and synced!${autoShareNote}`);
       setTimeout(() => setSavedSuccess(''), 4500);
     } catch (err) {
       setErrorMsg('Failed to save Sheet & Drive links: ' + (err.message || 'Error'));
@@ -337,7 +370,7 @@ export default function ApiIntegrations({
   };
 
   const isSheetConnected = Boolean(googleSheetLink.trim());
-  const isDriveConnected = Boolean(googleSession?.accessToken || googleDriveFolderLink.trim());
+  const isDriveConnected = Boolean(googleSession?.accessToken || upcomingFolderLink.trim() || postedFolderLink.trim());
 
   return (
     <div className="space-y-6">
@@ -345,7 +378,7 @@ export default function ApiIntegrations({
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">Google Drive, Sheets &amp; AI API</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Connect your Google Drive &amp; Content Sheet for Auto-Posting and manage your personal Gemini AI Key (BYOK).
+            Connect your Content Sheet and Upcoming/Posted Drive Folders for Auto-Posting, plus your optional Gemini AI Key (BYOK).
           </p>
         </div>
 
@@ -402,15 +435,24 @@ export default function ApiIntegrations({
               )}
             </div>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              Sign in with Google Drive to select or auto-create your Content Sheet &amp; Photos Folder for the Auto-Post Scheduler, or paste their links below.
+              Uploaded photos go into <strong>Upcoming Post</strong> for scheduled posts, and automatically move into <strong>Posted Content</strong> once published.
             </p>
           </div>
 
           {googleSession ? (
-            <div className="flex items-center space-x-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
                 {googleSession.email || 'Google Connected'}
               </span>
+              <button
+                type="button"
+                onClick={() => handleAutoCreateDriveFolders('both')}
+                disabled={googleBusy}
+                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[11px] font-bold transition"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Create Both Drive Folders</span>
+              </button>
               <button
                 type="button"
                 onClick={() => refreshGoogleWorkspaceLists(googleSession.accessToken)}
@@ -463,84 +505,86 @@ export default function ApiIntegrations({
           </div>
         )}
 
+        {/* Content Sheet Picker */}
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Google Sheet (Content Queue &amp; Status Sync)</span>
+            </label>
+            {googleSession && (
+              <button
+                type="button"
+                onClick={handleAutoCreateContentSheet}
+                disabled={googleBusy}
+                className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Create New Sheet</span>
+              </button>
+            )}
+          </div>
+
+          {googleSession && driveSheets.length > 0 && (
+            <select
+              value={driveSheets.find((s) => googleSheetLink.includes(s.id))?.id || ''}
+              onChange={(e) => {
+                const selected = driveSheets.find((s) => s.id === e.target.value);
+                if (selected) {
+                  setGoogleSheetLink(selected.webViewLink || `https://docs.google.com/spreadsheets/d/${selected.id}/edit`);
+                }
+              }}
+              className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-emerald-500/30 text-emerald-300 text-xs focus:outline-none focus:border-emerald-500"
+            >
+              <option value="">Select existing Google Sheet from Drive...</option>
+              {driveSheets.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          )}
+
+          <input
+            type="text"
+            value={googleSheetLink}
+            onChange={(e) => setGoogleSheetLink(e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/..."
+            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+          />
+        </div>
+
+        {/* Two Drive Folders: Upcoming Post & Posted Content */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Google Sheet (Content Queue)</span>
-              </label>
-              {googleSession && (
-                <button
-                  type="button"
-                  onClick={handleAutoCreateContentSheet}
-                  disabled={googleBusy}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Create New Sheet</span>
-                </button>
-              )}
-            </div>
-
-            {googleSession && driveSheets.length > 0 && (
-              <select
-                value={driveSheets.find((s) => googleSheetLink.includes(s.id))?.id || ''}
-                onChange={(e) => {
-                  const selected = driveSheets.find((s) => s.id === e.target.value);
-                  if (selected) {
-                    setGoogleSheetLink(selected.webViewLink || `https://docs.google.com/spreadsheets/d/${selected.id}/edit`);
-                  }
-                }}
-                className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-emerald-500/30 text-emerald-300 text-xs focus:outline-none focus:border-emerald-500"
-              >
-                <option value="">Select existing Google Sheet from Drive...</option>
-                {driveSheets.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            )}
-
-            <input
-              type="text"
-              value={googleSheetLink}
-              onChange={(e) => setGoogleSheetLink(e.target.value)}
-              placeholder="https://docs.google.com/spreadsheets/d/..."
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
                 <FolderGit2 className="w-3.5 h-3.5 text-amber-400" />
-                <span>Google Drive Folder (Uploaded Photos)</span>
+                <span>Upcoming Post Folder</span>
               </label>
               {googleSession && (
                 <button
                   type="button"
-                  onClick={handleAutoCreateDriveFolder}
+                  onClick={() => handleAutoCreateDriveFolders('upcoming')}
                   disabled={googleBusy}
-                  className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[11px] font-bold transition"
+                  className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/30 text-[10px] font-bold transition"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Create New Folder</span>
+                  <span>Create Upcoming</span>
                 </button>
               )}
             </div>
 
             {googleSession && driveFolders.length > 0 && (
               <select
-                value={driveFolders.find((f) => googleDriveFolderLink.includes(f.id))?.id || ''}
+                value={driveFolders.find((f) => upcomingFolderLink.includes(f.id))?.id || ''}
                 onChange={(e) => {
                   const selected = driveFolders.find((f) => f.id === e.target.value);
                   if (selected) {
-                    setGoogleDriveFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
+                    setUpcomingFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
                   }
                 }}
                 className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-amber-500/30 text-amber-300 text-xs focus:outline-none focus:border-amber-500"
               >
-                <option value="">Select existing Drive Folder...</option>
+                <option value="">Select Upcoming Post Folder...</option>
                 {driveFolders.map((f) => (
                   <option key={f.id} value={f.id}>{f.name}</option>
                 ))}
@@ -549,9 +593,55 @@ export default function ApiIntegrations({
 
             <input
               type="text"
-              value={googleDriveFolderLink}
-              onChange={(e) => setGoogleDriveFolderLink(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/..."
+              value={upcomingFolderLink}
+              onChange={(e) => setUpcomingFolderLink(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/... (Upcoming Post)"
+              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
+                <FolderGit2 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Posted Content Folder</span>
+              </label>
+              {googleSession && (
+                <button
+                  type="button"
+                  onClick={() => handleAutoCreateDriveFolders('posted')}
+                  disabled={googleBusy}
+                  className="inline-flex items-center space-x-1 px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-[10px] font-bold transition"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Create Posted</span>
+                </button>
+              )}
+            </div>
+
+            {googleSession && driveFolders.length > 0 && (
+              <select
+                value={driveFolders.find((f) => postedFolderLink.includes(f.id))?.id || ''}
+                onChange={(e) => {
+                  const selected = driveFolders.find((f) => f.id === e.target.value);
+                  if (selected) {
+                    setPostedFolderLink(selected.webViewLink || `https://drive.google.com/drive/folders/${selected.id}`);
+                  }
+                }}
+                className="w-full mb-2 px-3 py-2 rounded-lg bg-slate-950 border border-indigo-500/30 text-indigo-300 text-xs focus:outline-none focus:border-indigo-500"
+              >
+                <option value="">Select Posted Content Folder...</option>
+                {driveFolders.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            )}
+
+            <input
+              type="text"
+              value={postedFolderLink}
+              onChange={(e) => setPostedFolderLink(e.target.value)}
+              placeholder="https://drive.google.com/drive/folders/... (Posted Content)"
               className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -567,7 +657,7 @@ export default function ApiIntegrations({
             className="inline-flex items-center justify-center space-x-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-lg shadow-emerald-600/25 shrink-0 disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
-            <span>{savingGoogleLinks ? 'Saving...' : 'Save Sheet & Drive Links'}</span>
+            <span>{savingGoogleLinks ? 'Saving...' : 'Save Sheet & Drive Folders'}</span>
           </button>
         </div>
       </form>
