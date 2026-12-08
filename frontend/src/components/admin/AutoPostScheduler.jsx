@@ -63,12 +63,15 @@ export default function AutoPostScheduler({
     'https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post'
   );
 
-  /* User's Connected Google Sheet Link & Google Drive Folder Link */
+  /* User's Connected Google Sheet Link & Upcoming/Posted Google Drive Folder Links */
   const [googleSheetLink, setGoogleSheetLink] = useState(
     () => localStorage.getItem('saas_user_sheet_link') || ''
   );
   const [googleDriveFolderLink, setGoogleDriveFolderLink] = useState(
-    () => localStorage.getItem('saas_user_drive_link') || ''
+    () => localStorage.getItem('saas_user_drive_upcoming_link') || localStorage.getItem('saas_user_drive_link') || ''
+  );
+  const [googleDrivePostedLink, setGoogleDrivePostedLink] = useState(
+    () => localStorage.getItem('saas_user_drive_posted_link') || ''
   );
 
   /* Scheduled & Published Posts State */
@@ -110,6 +113,7 @@ export default function AutoPostScheduler({
   const [submitting, setSubmitting] = useState(false);
   const [triggeringId, setTriggeringId] = useState(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [warnMsg, setWarnMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   /* Google OAuth Session (Managed in Google Drive & AI Keys tab) */
@@ -121,7 +125,10 @@ export default function AutoPostScheduler({
     const loadDynamicConfigs = async () => {
       setGoogleSession(getSavedGoogleSession(userId));
       setGoogleSheetLink(localStorage.getItem('saas_user_sheet_link') || '');
-      setGoogleDriveFolderLink(localStorage.getItem('saas_user_drive_link') || '');
+      setGoogleDriveFolderLink(
+        localStorage.getItem('saas_user_drive_upcoming_link') || localStorage.getItem('saas_user_drive_link') || ''
+      );
+      setGoogleDrivePostedLink(localStorage.getItem('saas_user_drive_posted_link') || '');
       if (!isSupabaseConfigured()) return;
       try {
         const { data } = await supabase.from('platform_settings').select('*');
@@ -140,11 +147,25 @@ export default function AutoPostScheduler({
             if (sl) localStorage.setItem('saas_user_sheet_link', sl);
             else localStorage.removeItem('saas_user_sheet_link');
           }
-          if (Object.prototype.hasOwnProperty.call(map, `user_drive_link_${uid}`)) {
-            const dl = (map[`user_drive_link_${uid}`] || '').trim();
-            setGoogleDriveFolderLink(dl);
-            if (dl) localStorage.setItem('saas_user_drive_link', dl);
-            else localStorage.removeItem('saas_user_drive_link');
+          const upcomingVal = (map[`user_drive_upcoming_link_${uid}`] ?? map[`user_drive_link_${uid}`] ?? '').trim();
+          if (
+            Object.prototype.hasOwnProperty.call(map, `user_drive_upcoming_link_${uid}`) ||
+            Object.prototype.hasOwnProperty.call(map, `user_drive_link_${uid}`)
+          ) {
+            setGoogleDriveFolderLink(upcomingVal);
+            if (upcomingVal) {
+              localStorage.setItem('saas_user_drive_upcoming_link', upcomingVal);
+              localStorage.setItem('saas_user_drive_link', upcomingVal);
+            } else {
+              localStorage.removeItem('saas_user_drive_upcoming_link');
+              localStorage.removeItem('saas_user_drive_link');
+            }
+          }
+          if (Object.prototype.hasOwnProperty.call(map, `user_drive_posted_link_${uid}`)) {
+            const pl = (map[`user_drive_posted_link_${uid}`] || '').trim();
+            setGoogleDrivePostedLink(pl);
+            if (pl) localStorage.setItem('saas_user_drive_posted_link', pl);
+            else localStorage.removeItem('saas_user_drive_posted_link');
           }
           if (map[`user_scheduled_posts_${uid}`]) {
             try {
@@ -356,6 +377,8 @@ export default function AutoPostScheduler({
           content_sheet_id: extractGoogleId(googleSheetLink),
           google_drive_folder_link: googleDriveFolderLink,
           drive_folder_id: extractGoogleId(googleDriveFolderLink),
+          upcoming_folder_id: extractGoogleId(googleDriveFolderLink),
+          posted_folder_id: extractGoogleId(googleDrivePostedLink),
           credentials
         })
       });
@@ -365,23 +388,26 @@ export default function AutoPostScheduler({
         return { ok: false, error: `n8n Webhook returned HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 160)}` : ''}` };
       }
       const resJson = await res.json().catch(() => null);
-      if (resJson && resJson.ok === false) {
-        const reasons = [];
-        if (Array.isArray(resJson.failed) && resJson.failed.length > 0) {
-          reasons.push(...resJson.failed.map((f) => `${f.channel}: ${f.reason}`));
+      if (resJson) {
+        const warns = Array.isArray(resJson.warnings) ? [...resJson.warnings] : [];
+        if (resJson.sheet_ok === false && resJson.sheet_error && !warns.some((w) => w.includes(resJson.sheet_error))) {
+          warns.push(`Google Sheet: ${resJson.sheet_error}`);
         }
-        if (resJson.sheet_ok === false && resJson.sheet_error) {
-          reasons.push(`Google Sheet: ${resJson.sheet_error}`);
+        if (resJson.ok === false) {
+          const reasons = [];
+          if (Array.isArray(resJson.failed) && resJson.failed.length > 0) {
+            reasons.push(...resJson.failed.map((f) => `${f.channel}: ${f.reason}`));
+          }
+          reasons.push(...warns);
+          if (resJson.skip_reason) reasons.push(resJson.skip_reason);
+          return {
+            ok: false,
+            error: reasons.length > 0 ? reasons.join(' | ') : (resJson.message || 'Auto-Post workflow reported an error.')
+          };
         }
-        if (resJson.skip_reason) {
-          reasons.push(resJson.skip_reason);
-        }
-        return {
-          ok: false,
-          error: reasons.length > 0 ? reasons.join(' | ') : (resJson.message || 'Auto-Post workflow reported an error.')
-        };
+        return { ok: true, data: resJson, warnings: warns };
       }
-      return { ok: true, data: resJson };
+      return { ok: true, data: null, warnings: [] };
     } catch (err) {
       return {
         ok: false,
@@ -393,6 +419,7 @@ export default function AutoPostScheduler({
   const handleCreatePost = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setWarnMsg('');
     setToastMsg('');
 
     const usage = await fetchSupabaseQuotaUsage(userProfile?.id || 'default');
@@ -454,10 +481,17 @@ export default function AutoPostScheduler({
     const updated = [newPost, ...posts];
     await persistPosts(updated);
 
+    if (dispatchRes.warnings && dispatchRes.warnings.length > 0) {
+      setWarnMsg(dispatchRes.warnings.join(' | '));
+    }
+
+    const publishedChans = Array.isArray(dispatchRes.data?.published) && dispatchRes.data.published.length > 0
+      ? ` (${dispatchRes.data.published.join(', ')})`
+      : '';
     setToastMsg(
       publishMode === 'now'
-        ? 'Post dispatched to n8n for immediate publishing & synced cleanly!'
-        : 'Post saved to Google Sheet schedule queue cleanly!'
+        ? `Post published successfully${publishedChans}!`
+        : 'Post saved to Google Sheet schedule queue & Upcoming Post folder!'
     );
 
     setTitle('');
@@ -471,6 +505,7 @@ export default function AutoPostScheduler({
 
   const handleTriggerNow = async (post) => {
     setErrorMsg('');
+    setWarnMsg('');
     setTriggeringId(post.id);
     const dispatchRes = await dispatchToN8n({ ...post, publishMode: 'now', status: 'Published' });
     if (!dispatchRes.ok) {
@@ -481,7 +516,10 @@ export default function AutoPostScheduler({
     const updated = posts.map(p => (p.id === post.id ? { ...p, status: 'Published' } : p));
     await persistPosts(updated);
     setTriggeringId(null);
-    setToastMsg(`"${post.title}" dispatched for publishing across selected platforms!`);
+    if (dispatchRes.warnings && dispatchRes.warnings.length > 0) {
+      setWarnMsg(dispatchRes.warnings.join(' | '));
+    }
+    setToastMsg(`"${post.title}" published across selected platforms!`);
     setTimeout(() => setToastMsg(''), 3500);
   };
 
@@ -550,6 +588,13 @@ export default function AutoPostScheduler({
         <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center space-x-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {warnMsg && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs flex items-center space-x-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{warnMsg}</span>
         </div>
       )}
 
