@@ -126,36 +126,39 @@ export default function UsersManager({
   const [savingCustomAssign, setSavingCustomAssign] = useState(false);
 
   const openFeaturesDropdown = (ev, userId) => {
+    ev.stopPropagation();
     if (openFeatureMenuUserId === userId) {
       setOpenFeatureMenuUserId(null);
       return;
     }
     const rect = ev.currentTarget.getBoundingClientRect();
-    const menuH = 380;
+    const menuH = 400;
     const spaceBelow = window.innerHeight - rect.bottom;
-    const flipUp = spaceBelow < menuH && rect.top > menuH * 0.6;
-    const top = flipUp ? Math.max(12, rect.top - menuH - 6) : Math.min(window.innerHeight - menuH - 12, rect.bottom + 6);
-    const left = Math.max(12, Math.min(window.innerWidth - 276, rect.left));
+    const flipUp = spaceBelow < menuH && rect.top > menuH * 0.55;
+    const top = flipUp ? Math.max(12, rect.top - menuH - 6) : Math.max(12, Math.min(window.innerHeight - menuH - 12, rect.bottom + 6));
+    const left = Math.max(12, Math.min(window.innerWidth - 280, rect.left));
     setFeaturePopoverCoords({ top, left, flipUp });
     setOpenFeatureMenuUserId(userId);
   };
 
   useEffect(() => {
+    if (!openFeatureMenuUserId) return undefined;
     const handleDocClick = (ev) => {
+      if (ev.target?.closest?.('[data-feature-trigger="true"]')) return;
       if (featureDropdownContainerRef.current && !featureDropdownContainerRef.current.contains(ev.target)) {
         setOpenFeatureMenuUserId(null);
       }
     };
-    const handleScrollClose = () => {
-      setOpenFeatureMenuUserId(null);
+    const handleKeyDown = (ev) => {
+      if (ev.key === 'Escape') setOpenFeatureMenuUserId(null);
     };
     document.addEventListener('mousedown', handleDocClick);
-    window.addEventListener('scroll', handleScrollClose, true);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleDocClick);
-      window.removeEventListener('scroll', handleScrollClose, true);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [openFeatureMenuUserId]);
 
   const getUserEffectivePermissions = (user) => {
     const defaults = getDefaultTierPerms(user?.plan_tier || 'free');
@@ -731,7 +734,7 @@ export default function UsersManager({
                         )}
                       </td>
 
-                      {/* Per-User Menu & Features Checkbox Dropdown (Portal z-[9999] so never clipped by table scroll) */}
+                      {/* Per-User Menu & Features Checkbox Trigger (Single Portal rendered at bottom) */}
                       <td className="py-3.5 px-4">
                         {(() => {
                           const userPerms = getUserEffectivePermissions(user);
@@ -739,87 +742,17 @@ export default function UsersManager({
                           const totalEnabled = userPerms.menus.length + Object.values(userPerms.features).filter(Boolean).length;
                           const totalAll = MENU_PERMISSION_ITEMS.length + FEATURE_CAPABILITY_ITEMS.length;
                           return (
-                            <div>
-                              <button
-                                type="button"
-                                onMouseDown={(ev) => ev.stopPropagation()}
-                                onClick={(ev) => openFeaturesDropdown(ev, user.id)}
-                                className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-purple-500/60 text-slate-200 text-[11px] font-semibold flex items-center space-x-1.5 transition"
-                              >
-                                <Sliders className="w-3 h-3 text-purple-400 shrink-0" />
-                                <span>Features ({totalEnabled}/{totalAll})</span>
-                                <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
-                              </button>
-
-                              {isMenuOpen && createPortal(
-                                <div
-                                  ref={featureDropdownContainerRef}
-                                  style={{
-                                    position: 'fixed',
-                                    top: `${featurePopoverCoords.top}px`,
-                                    left: `${featurePopoverCoords.left}px`,
-                                    zIndex: 9999
-                                  }}
-                                  className="w-64 rounded-xl bg-slate-900 border border-purple-500/60 shadow-2xl shadow-black/80 p-3 space-y-2.5"
-                                >
-                                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                                      Visible Dashboard Menus
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleResetUserPermissions(user)}
-                                      className="text-[10px] text-sky-400 hover:underline font-semibold"
-                                    >
-                                      Tier Default
-                                    </button>
-                                  </div>
-                                  <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
-                                    {MENU_PERMISSION_ITEMS.map((m) => {
-                                      const checked = userPerms.menus.includes(m.id);
-                                      return (
-                                        <label
-                                          key={m.id}
-                                          className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={() => handleToggleUserPermission(user, 'menu', m.id)}
-                                            className="w-3.5 h-3.5 rounded text-purple-600 border-slate-700 bg-slate-950"
-                                          />
-                                          <span>{m.label}</span>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-
-                                  <div className="border-t border-slate-800 pt-2 space-y-1">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block pb-0.5">
-                                      Platform &amp; Feature Locks
-                                    </span>
-                                    {FEATURE_CAPABILITY_ITEMS.map((f) => {
-                                      const checked = Boolean(userPerms.features[f.id]);
-                                      return (
-                                        <label
-                                          key={f.id}
-                                          className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={checked}
-                                            onChange={() => handleToggleUserPermission(user, 'feature', f.id)}
-                                            className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-700 bg-slate-950"
-                                          />
-                                          <span>{f.label}</span>
-                                        </label>
-                                      );
-                                    })}
-                                  </div>
-                                </div>,
-                                document.body
-                              )}
-                            </div>
+                            <button
+                              type="button"
+                              data-feature-trigger="true"
+                              onMouseDown={(ev) => ev.stopPropagation()}
+                              onClick={(ev) => openFeaturesDropdown(ev, user.id)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-purple-500/60 text-slate-200 text-[11px] font-semibold flex items-center space-x-1.5 transition"
+                            >
+                              <Sliders className="w-3 h-3 text-purple-400 shrink-0" />
+                              <span>Features ({totalEnabled}/{totalAll})</span>
+                              <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
+                            </button>
                           );
                         })()}
                       </td>
@@ -1519,6 +1452,93 @@ export default function UsersManager({
           </div>
         </div>
       )}
+
+      {/* Persistent Single Portal for Features & Menus Checkbox Popup (stays open while scrolling or clicking options) */}
+      {(() => {
+        const activeUser = openFeatureMenuUserId ? users.find((u) => u.id === openFeatureMenuUserId) : null;
+        if (!activeUser) return null;
+        const userPerms = getUserEffectivePermissions(activeUser);
+        return createPortal(
+          <div
+            ref={featureDropdownContainerRef}
+            onMouseDown={(ev) => ev.stopPropagation()}
+            onWheel={(ev) => ev.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: `${featurePopoverCoords.top}px`,
+              left: `${featurePopoverCoords.left}px`,
+              zIndex: 9999
+            }}
+            className="w-68 rounded-xl bg-slate-900 border border-purple-500/60 shadow-2xl shadow-black/85 p-3 space-y-2.5 max-h-[400px] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                Visible Dashboard Menus
+              </span>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => handleResetUserPermissions(activeUser)}
+                  className="text-[10px] text-sky-400 hover:underline font-semibold"
+                >
+                  Tier Default
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpenFeatureMenuUserId(null)}
+                  className="p-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                  title="Close popup"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1 max-h-40 overflow-y-auto pr-1">
+              {MENU_PERMISSION_ITEMS.map((m) => {
+                const checked = userPerms.menus.includes(m.id);
+                return (
+                  <label
+                    key={m.id}
+                    className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200 select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleToggleUserPermission(activeUser, 'menu', m.id)}
+                      className="w-3.5 h-3.5 rounded text-purple-600 border-slate-700 bg-slate-950"
+                    />
+                    <span>{m.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="border-t border-slate-800 pt-2 space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 block pb-0.5">
+                Platform &amp; Feature Locks
+              </span>
+              {FEATURE_CAPABILITY_ITEMS.map((f) => {
+                const checked = Boolean(userPerms.features[f.id]);
+                return (
+                  <label
+                    key={f.id}
+                    className="flex items-center space-x-2 px-1.5 py-1 rounded hover:bg-slate-800/70 cursor-pointer text-[11px] text-slate-200 select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => handleToggleUserPermission(activeUser, 'feature', f.id)}
+                      className="w-3.5 h-3.5 rounded text-emerald-600 border-slate-700 bg-slate-950"
+                    />
+                    <span>{f.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
 
       {/* Custom Delete Confirmation Modal */}
       <ConfirmDeleteModal
