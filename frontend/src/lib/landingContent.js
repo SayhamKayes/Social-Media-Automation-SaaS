@@ -2,9 +2,9 @@ import { supabase, isSupabaseConfigured } from './supabaseClient';
 
 export const DEFAULT_LANDING_CONFIG = {
   brand: {
-    firstWord: 'AutoReply',
-    accentWord: 'AI',
-    siteTitle: 'AutoReply AI | Multi-Tenant Social Media Sales Automation',
+    firstWord: 'SKz',
+    accentWord: 'BOT',
+    siteTitle: 'SKzBOT | Multi-Tenant Social Media Sales Automation',
     navFeatures: 'Features',
     navHowItWorks: 'How it Works',
     navPricing: 'Pricing',
@@ -102,9 +102,9 @@ export const DEFAULT_LANDING_CONFIG = {
     subtitle: 'Seamlessly activate your subscription using any major Mobile Financial Service or debit and credit card in Bangladesh.'
   },
   footer: {
-    brandFirstWord: 'AutoReply',
-    brandAccentWord: 'AI',
-    copyrightText: 'AutoReply AI. Developed by',
+    brandFirstWord: 'SKz',
+    brandAccentWord: 'BOT',
+    copyrightText: 'SKzBOT. Developed by',
     developerName: 'SKzLAB',
     developerUrl: 'https://theskzlab.com/'
   }
@@ -625,8 +625,28 @@ export const mergeLandingConfig = (rawJsonOrObj) => {
       return DEFAULT_LANDING_CONFIG;
     }
   }
+  const mergedBrand = { ...DEFAULT_LANDING_CONFIG.brand, ...(parsed.brand || {}) };
+  if (String(mergedBrand.firstWord || '').trim() === 'AutoReply') {
+    mergedBrand.firstWord = 'SKz';
+    if (String(mergedBrand.accentWord || '').trim() === 'AI') {
+      mergedBrand.accentWord = 'BOT';
+    }
+  }
+  if (/autoreply/i.test(String(mergedBrand.siteTitle || ''))) {
+    mergedBrand.siteTitle = String(mergedBrand.siteTitle).replace(/AutoReply\s*AI/gi, 'SKzBOT').replace(/AutoReply/gi, 'SKzBOT');
+  }
+  const mergedFooter = { ...DEFAULT_LANDING_CONFIG.footer, ...(parsed.footer || {}) };
+  if (String(mergedFooter.brandFirstWord || '').trim() === 'AutoReply') {
+    mergedFooter.brandFirstWord = 'SKz';
+    if (String(mergedFooter.brandAccentWord || '').trim() === 'AI') {
+      mergedFooter.brandAccentWord = 'BOT';
+    }
+  }
+  if (/autoreply/i.test(String(mergedFooter.copyrightText || ''))) {
+    mergedFooter.copyrightText = String(mergedFooter.copyrightText).replace(/AutoReply\s*AI/gi, 'SKzBOT').replace(/AutoReply/gi, 'SKzBOT');
+  }
   return {
-    brand: { ...DEFAULT_LANDING_CONFIG.brand, ...(parsed.brand || {}) },
+    brand: mergedBrand,
     hero: {
       ...DEFAULT_LANDING_CONFIG.hero,
       ...(parsed.hero || {}),
@@ -650,7 +670,7 @@ export const mergeLandingConfig = (rawJsonOrObj) => {
     },
     pricing: { ...DEFAULT_LANDING_CONFIG.pricing, ...(parsed.pricing || {}) },
     paymentSection: { ...DEFAULT_LANDING_CONFIG.paymentSection, ...(parsed.paymentSection || {}) },
-    footer: { ...DEFAULT_LANDING_CONFIG.footer, ...(parsed.footer || {}) }
+    footer: mergedFooter
   };
 };
 
