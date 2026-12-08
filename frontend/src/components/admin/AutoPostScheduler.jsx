@@ -32,7 +32,8 @@ import {
   Repeat2,
   ThumbsUp,
   Smartphone,
-  BadgeCheck
+  BadgeCheck,
+  Eye
 } from 'lucide-react';
 import { getPagePlatform } from './SocialMediaManager';
 import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
@@ -227,6 +228,7 @@ export default function AutoPostScheduler({
   const [previewPlatform, setPreviewPlatform] = useState('instagram');
   const [previewDropdownOpen, setPreviewDropdownOpen] = useState(false);
   const previewDropdownRef = useRef(null);
+  const [viewedPost, setViewedPost] = useState(null);
   const [dynamicIslandSize, setDynamicIslandSize] = useState('default');
   const [frameColor, setFrameColor] = useState('graphite');
   const [previewImgIdx, setPreviewImgIdx] = useState(0);
@@ -1054,6 +1056,9 @@ export default function AutoPostScheduler({
     const target = posts.find(p => p.id === postId);
     const updated = posts.filter(p => p.id !== postId);
     await persistPosts(updated);
+    if (viewedPost?.id === postId) {
+      setViewedPost(null);
+    }
     if (target && String(target.status || '').toLowerCase().includes('scheduled')) {
       const liveSession = getSavedGoogleSession(userId);
       const sheetId = extractGoogleId(googleSheetLink);
@@ -1077,23 +1082,41 @@ export default function AutoPostScheduler({
     setTimeout(() => setToastMsg(''), 3000);
   };
 
-  /* Live Preview Data: defaults to showcase post, live updates as user types/uploads, or shows Latest Post */
+  const handleViewPostInPreview = (post) => {
+    if (!post) return;
+    setViewedPost(post);
+    const plats = Array.isArray(post.platforms) ? post.platforms : [];
+    if (plats.length > 0 && !plats.includes(previewPlatform)) {
+      setPreviewPlatform(plats[0]);
+    }
+    setPostsModalOpen(false);
+  };
+
+  /* Live Preview Data: viewed modal post -> live draft -> latest post -> default showcase post */
   const hasDraftContent = Boolean(title.trim() || caption.trim() || mediaUrl.trim() || uploadedFileName.trim() || uploadedFilePreview);
+  const activeViewedPost = viewedPost ? (posts.find((p) => p.id === viewedPost.id) || viewedPost) : null;
   const latestPost = posts[0] || null;
-  const showingLatestPost = !hasDraftContent && Boolean(latestPost);
-  const previewPost = showingLatestPost
+  const showingLatestPost = !activeViewedPost && !hasDraftContent && Boolean(latestPost);
+  const previewPost = activeViewedPost
     ? {
-        caption: latestPost.caption || DEFAULT_SAMPLE_CAPTION,
-        mediaUrl: latestPost.mediaUrl || '',
-        localPreview: latestPost.mediaUrl ? '' : DEFAULT_SAMPLE_IMAGE,
-        scheduledAt: latestPost.scheduledAt || ''
+        caption: activeViewedPost.caption || DEFAULT_SAMPLE_CAPTION,
+        mediaUrl: activeViewedPost.mediaUrl || '',
+        localPreview: activeViewedPost.mediaUrl ? '' : DEFAULT_SAMPLE_IMAGE,
+        scheduledAt: activeViewedPost.scheduledAt || ''
       }
-    : {
-        caption: caption.trim() || DEFAULT_SAMPLE_CAPTION,
-        mediaUrl: mediaUrl.trim(),
-        localPreview: uploadedFilePreview || (!mediaUrl.trim() ? DEFAULT_SAMPLE_IMAGE : ''),
-        scheduledAt: publishMode === 'schedule' ? formatBdSheetDateTime(scheduledAt) : ''
-      };
+    : showingLatestPost
+      ? {
+          caption: latestPost.caption || DEFAULT_SAMPLE_CAPTION,
+          mediaUrl: latestPost.mediaUrl || '',
+          localPreview: latestPost.mediaUrl ? '' : DEFAULT_SAMPLE_IMAGE,
+          scheduledAt: latestPost.scheduledAt || ''
+        }
+      : {
+          caption: caption.trim() || DEFAULT_SAMPLE_CAPTION,
+          mediaUrl: mediaUrl.trim(),
+          localPreview: uploadedFilePreview || (!mediaUrl.trim() ? DEFAULT_SAMPLE_IMAGE : ''),
+          scheduledAt: publishMode === 'schedule' ? formatBdSheetDateTime(scheduledAt) : ''
+        };
 
   const previewImgCandidates = buildPreviewImageSources(previewPost.mediaUrl, previewPost.localPreview);
   const previewDriveId = extractGoogleId(previewPost.mediaUrl || '');
@@ -1135,7 +1158,7 @@ export default function AutoPostScheduler({
   const bdH12 = bdShiftNow.getUTCHours() % 12 === 0 ? 12 : bdShiftNow.getUTCHours() % 12;
   const bdNowClock = `${bdH12}:${String(bdShiftNow.getUTCMinutes()).padStart(2, '0')}`;
 
-  const igHandle = (igConnected[0]?.page_name || fbConnected[0]?.page_name || 'autoreply_brand')
+  const igHandle = (igConnected[0]?.page_name || fbConnected[0]?.page_name || 'skzbot_brand')
     .replace(/\s+/g, '_')
     .toLowerCase();
   const fbPageTitle = fbConnected[0]?.page_name || 'Your Business Page';
@@ -1264,7 +1287,10 @@ export default function AutoPostScheduler({
                   type="text"
                   placeholder="e.g. New Collection Launch"
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    setViewedPost(null);
+                    setTitle(e.target.value);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -1278,7 +1304,10 @@ export default function AutoPostScheduler({
                   required
                   placeholder="Write your post caption here..."
                   value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
+                  onChange={(e) => {
+                    setViewedPost(null);
+                    setCaption(e.target.value);
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -1624,6 +1653,17 @@ export default function AutoPostScheduler({
                     );
                   })}
                 </div>
+
+                {activeViewedPost && (
+                  <button
+                    type="button"
+                    onClick={() => setViewedPost(null)}
+                    className="w-full px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-[11px] font-bold text-indigo-200 flex items-center justify-between transition"
+                  >
+                    <span className="truncate">Viewing Selected Post</span>
+                    <X className="w-3.5 h-3.5 shrink-0 ml-1" />
+                  </button>
+                )}
               </div>
 
               {/* Right Center: iPhone 17 Pro Max Hardware Mockup */}
@@ -1966,6 +2006,15 @@ export default function AutoPostScheduler({
                       </div>
 
                       <div className="flex items-center space-x-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleViewPostInPreview(post)}
+                          className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-indigo-600/30 text-indigo-300 border border-slate-700 hover:border-indigo-500/40 text-[11px] font-bold transition"
+                          title="View post inside Preview panel"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View</span>
+                        </button>
                         {post.status !== 'Published' && (
                           <button
                             type="button"
