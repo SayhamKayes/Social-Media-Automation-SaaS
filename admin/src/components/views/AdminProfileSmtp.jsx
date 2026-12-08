@@ -26,8 +26,8 @@ export default function AdminProfileSmtp({
   const [smtpPort, setSmtpPort] = useState(settings.smtp_port || '587');
   const [smtpUser, setSmtpUser] = useState(settings.smtp_user || '');
   const [smtpPass, setSmtpPass] = useState(settings.smtp_pass || '');
-  const [senderName, setSenderName] = useState(settings.smtp_sender_name || 'AutoReply AI Notifications');
-  const [senderEmail, setSenderEmail] = useState(settings.smtp_sender_email || 'noreply@socialsaas.com');
+  const [senderName, setSenderName] = useState(settings.smtp_sender_name || 'SKzBOT Notifications');
+  const [senderEmail, setSenderEmail] = useState(settings.smtp_sender_email || 'noreply@skzbot.com');
   const [enableWelcome, setEnableWelcome] = useState(settings.smtp_enable_welcome !== 'false');
   const [enableOrderAlerts, setEnableOrderAlerts] = useState(settings.smtp_enable_orders !== 'false');
   const [enableReset, setEnableReset] = useState(settings.smtp_enable_reset !== 'false');
@@ -320,7 +320,7 @@ export default function AdminProfileSmtp({
                   <input
                     type="text"
                     required
-                    placeholder="AutoReply AI Sales Bot"
+                    placeholder="SKzBOT Sales Bot"
                     value={senderName}
                     onChange={(e) => setSenderName(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500"
@@ -332,7 +332,7 @@ export default function AdminProfileSmtp({
                   <input
                     type="email"
                     required
-                    placeholder="noreply@socialsaas.com"
+                    placeholder="noreply@skzbot.com"
                     value={senderEmail}
                     onChange={(e) => setSenderEmail(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs focus:outline-none focus:border-purple-500"
