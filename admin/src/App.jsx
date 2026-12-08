@@ -227,8 +227,8 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
     smtp_port: '587',
     smtp_user: '',
     smtp_pass: '',
-    smtp_sender_name: 'AutoReply AI Notifications',
-    smtp_sender_email: 'noreply@socialsaas.com',
+    smtp_sender_name: 'SKzBOT Notifications',
+    smtp_sender_email: 'noreply@skzbot.com',
     smtp_enable_welcome: 'true',
     smtp_enable_orders: 'true',
     smtp_enable_reset: 'true'
