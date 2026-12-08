@@ -307,7 +307,7 @@ export default function UserProfile({
                   </h3>
                   <p className="text-xs text-slate-400 flex items-center space-x-1.5 mt-0.5">
                     <Mail className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{user?.email || userProfile?.email || 'tenant@socialsaas.com'}</span>
+                    <span>{user?.email || userProfile?.email || 'tenant@skzbot.com'}</span>
                   </p>
                 </div>
               </div>
