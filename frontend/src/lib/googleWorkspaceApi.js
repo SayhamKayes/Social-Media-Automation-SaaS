@@ -416,6 +416,204 @@ export const ensureAutoReplyDriveHierarchy = async (accessToken, shareWithEmail 
   };
 };
 
+/* Ensure an Auto-Post Content Spreadsheet exists (reuses existing on old accounts, creates on new) */
+export const ensureAutoReplyContentSheet = async (
+  accessToken,
+  shareWithEmail = '',
+  existingSheets = null
+) => {
+  const sheetsList = Array.isArray(existingSheets)
+    ? existingSheets
+    : await listUserSpreadsheets(accessToken);
+  const existing = sheetsList.find((s) => s.name === 'AutoReply AI Social Content Queue');
+  if (existing) {
+    if (shareWithEmail && shareWithEmail.trim()) {
+      await shareDriveFileWithEmail(accessToken, existing.id, shareWithEmail.trim(), 'writer');
+    }
+    const url = existing.webViewLink || `https://docs.google.com/spreadsheets/d/${existing.id}/edit`;
+    return {
+      ...existing,
+      webViewLink: url,
+      created: false,
+      sheetsList
+    };
+  }
+  const created = await createAutoPostSpreadsheet(
+    accessToken,
+    'AutoReply AI Social Content Queue',
+    shareWithEmail
+  );
+  return {
+    ...created,
+    created: true,
+    sheetsList: [created, ...sheetsList]
+  };
+};
+
+/* Ensure target spreadsheet has a "Content" tab with standard Auto-Post headers */
+export const ensureContentTabOnSpreadsheet = async (accessToken, spreadsheetId) => {
+  const cleanId = extractGoogleId(spreadsheetId);
+  if (!accessToken || !cleanId) return false;
+  try {
+    const metaRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}?fields=sheets.properties.title`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!metaRes.ok) return false;
+    const meta = await metaRes.json();
+    const hasContentTab = (meta.sheets || []).some(
+      (s) => String(s?.properties?.title || '') === 'Content'
+    );
+    if (!hasContentTab) {
+      const addRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}:batchUpdate`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            requests: [{ addSheet: { properties: { title: 'Content' } } }]
+          })
+        }
+      );
+      if (!addRes.ok) return false;
+      await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}/values/Content!A1:F1?valueInputOption=USER_ENTERED`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            values: [['Title', 'Caption', 'Media_URL', 'Platforms', 'Scheduled_At', 'Status']]
+          })
+        }
+      );
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/* Append or Update a Content row directly using user's live Google OAuth token */
+export const upsertContentSheetRow = async (accessToken, spreadsheetId, rowObj) => {
+  const cleanId = extractGoogleId(spreadsheetId);
+  if (!accessToken || !cleanId) {
+    return { ok: false, reason: 'Missing Google access token or Spreadsheet ID' };
+  }
+  const tabOk = await ensureContentTabOnSpreadsheet(accessToken, cleanId);
+  if (!tabOk) {
+    return { ok: false, reason: 'Could not access or create Content tab on spreadsheet' };
+  }
+
+  const rowValues = [
+    String(rowObj.Title || 'Social Media Post'),
+    String(rowObj.Caption || ''),
+    String(rowObj.Media_URL || ''),
+    String(rowObj.Platforms || ''),
+    String(rowObj.Scheduled_At || ''),
+    String(rowObj.Status || 'Posted')
+  ];
+
+  try {
+    const readRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}/values/Content!A1:F500`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const readData = readRes.ok ? await readRes.json() : { values: [] };
+    const rows = Array.isArray(readData.values) ? readData.values : [];
+    const targetCaption = rowValues[1].trim();
+    let matchRowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i]?.[1] || '').trim() === targetCaption && targetCaption !== '') {
+        matchRowIndex = i + 1;
+        break;
+      }
+    }
+
+    if (matchRowIndex >= 2) {
+      const putRes = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}/values/Content!A${matchRowIndex}:F${matchRowIndex}?valueInputOption=USER_ENTERED`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ values: [rowValues] })
+        }
+      );
+      if (!putRes.ok) {
+        const err = await putRes.json().catch(() => ({}));
+        return { ok: false, reason: err?.error?.message || `HTTP ${putRes.status}` };
+      }
+      return { ok: true, mode: 'updated', row: matchRowIndex };
+    }
+
+    const appendRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(cleanId)}/values/Content!A:F:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ values: [rowValues] })
+      }
+    );
+    if (!appendRes.ok) {
+      const err = await appendRes.json().catch(() => ({}));
+      return { ok: false, reason: err?.error?.message || `HTTP ${appendRes.status}` };
+    }
+    return { ok: true, mode: 'appended' };
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'Google Sheets API request failed' };
+  }
+};
+
+/* Move a Google Drive file cleanly from Upcoming Post folder to Posted Content folder */
+export const moveDriveFileToFolder = async (accessToken, fileIdOrUrl, targetFolderIdOrUrl) => {
+  const fileId = extractGoogleId(fileIdOrUrl);
+  const targetFolderId = extractGoogleId(targetFolderIdOrUrl);
+  if (!accessToken || !fileId || !targetFolderId) {
+    return { ok: false, reason: 'Missing Google Drive token, file ID, or destination folder ID' };
+  }
+  try {
+    const metaRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=parents&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const meta = metaRes.ok ? await metaRes.json() : {};
+    const prevParents = Array.isArray(meta.parents) ? meta.parents.join(',') : '';
+    const params = new URLSearchParams({
+      addParents: targetFolderId,
+      supportsAllDrives: 'true',
+      fields: 'id,parents'
+    });
+    if (prevParents) {
+      params.set('removeParents', prevParents);
+    }
+    const moveRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params.toString()}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${accessToken}` }
+      }
+    );
+    if (!moveRes.ok) {
+      const err = await moveRes.json().catch(() => ({}));
+      return { ok: false, reason: err?.error?.message || `HTTP ${moveRes.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: err?.message || 'Google Drive move failed' };
+  }
+};
+
 export const uploadImageToDrive = async (accessToken, file, folderId = '') => {
   const metadata = {
     name: file.name,
