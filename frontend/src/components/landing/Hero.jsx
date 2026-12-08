@@ -1,33 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  ArrowRight, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Zap, 
-  Bot, 
-  Phone, 
-  Video, 
-  Info, 
+import {
+  ArrowRight,
+  CheckCircle2,
+  ShieldCheck,
+  Zap,
+  Bot,
+  Phone,
+  Video,
   FileSpreadsheet,
-  CheckCheck
+  CheckCheck,
+  RotateCcw,
+  Send
 } from 'lucide-react';
 
 import { DEFAULT_LANDING_CONFIG } from '../../lib/landingContent';
+import { IPhone17ProMax } from '../ui/apple-iphone-17-pro';
 
 export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG.hero }) {
   const h = { ...DEFAULT_LANDING_CONFIG.hero, ...(heroConfig || {}) };
   const badges = Array.isArray(h.trustBadges) && h.trustBadges.length > 0 ? h.trustBadges : DEFAULT_LANDING_CONFIG.hero.trustBadges;
   const badgeIcons = [CheckCircle2, ShieldCheck, Zap];
-  /* Animated Multi-Turn Messenger Simulation State */
+
+  /* Animated Multi-Turn Mobile Bot Chat Simulation inside iPhone 17 Pro Max */
   const [chatStep, setChatStep] = useState(1);
 
   useEffect(() => {
-    const timer1 = setTimeout(() => setChatStep(2), 1200); // AI Typing 1
-    const timer2 = setTimeout(() => setChatStep(3), 2600); // AI Reply 1
-    const timer3 = setTimeout(() => setChatStep(4), 4600); // User Reply
-    const timer4 = setTimeout(() => setChatStep(5), 5800); // AI Typing 2
-    const timer5 = setTimeout(() => setChatStep(6), 7200); // AI Confirm & Sheet Sync
-    const timerReset = setTimeout(() => setChatStep(1), 14000); // Loop back
+    const timer1 = setTimeout(() => setChatStep(2), 1100);
+    const timer2 = setTimeout(() => setChatStep(3), 2400);
+    const timer3 = setTimeout(() => setChatStep(4), 4200);
+    const timer4 = setTimeout(() => setChatStep(5), 5400);
+    const timer5 = setTimeout(() => setChatStep(6), 6800);
+    const timerReset = setTimeout(() => setChatStep(1), 13000);
 
     return () => {
       clearTimeout(timer1);
@@ -40,224 +43,202 @@ export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG
   }, [chatStep === 1]);
 
   return (
-    <section className="relative pt-36 pb-20 overflow-hidden">
-      {/* Background Glow */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[700px] h-[400px] bg-indigo-600/20 blur-[130px] rounded-full pointer-events-none -z-10" />
+    <section className="relative pt-32 pb-16 lg:pt-36 lg:pb-24 overflow-hidden">
+      {/* Background Ambient Glow */}
+      <div className="absolute top-1/4 left-1/3 -translate-x-1/2 w-[620px] h-[380px] bg-indigo-600/20 blur-[130px] rounded-full pointer-events-none -z-10" />
+      <div className="absolute bottom-1/4 right-0 w-[420px] h-[340px] bg-violet-600/15 blur-[120px] rounded-full pointer-events-none -z-10" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        {/* Top Eyebrow: Pure Styled Text Matching Features Top Header */}
-        <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-6">
-          {h.eyebrow}
-        </p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-8">
+          {/* LEFT 65%: Hero Copy, CTAs & Trust Points */}
+          <div className="w-full lg:w-[65%] text-center lg:text-left">
+            <p className="text-xs sm:text-sm font-semibold tracking-wider uppercase text-indigo-400 mb-5">
+              {h.eyebrow}
+            </p>
 
-        {/* Heading */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white max-w-4xl mx-auto leading-tight sm:leading-none">
-          {h.headlinePrefix} <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-violet-300 to-indigo-200">{h.headlineHighlight}</span>
-        </h1>
-
-        {/* Subtitle */}
-        <p className="mt-6 text-lg sm:text-xl text-slate-300 max-w-2xl mx-auto leading-relaxed">
-          {h.subtitle}
-        </p>
-
-        {/* CTA Buttons */}
-        <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
-          <button
-            onClick={onGetStarted}
-            className="w-full sm:w-auto inline-flex items-center justify-center space-x-3 px-8 py-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base transition shadow-xl shadow-indigo-600/30"
-          >
-            <span>{h.primaryCta}</span>
-            <ArrowRight className="w-5 h-5" />
-          </button>
-          <a
-            href="#how-it-works"
-            className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 font-semibold text-base transition"
-          >
-            <span>{h.secondaryCta}</span>
-          </a>
-        </div>
-
-        {/* Trust Points */}
-        <div className="mt-12 flex flex-wrap items-center justify-center gap-6 sm:gap-10 text-xs sm:text-sm text-slate-400">
-          {badges.map((badgeText, idx) => {
-            const Icon = badgeIcons[idx % badgeIcons.length];
-            return (
-              <div key={idx} className="flex items-center space-x-2">
-                <Icon className="w-4 h-4 text-emerald-400" />
-                <span>{badgeText}</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Large Animated Live Messenger Simulation */}
-        {h.simShowSimulation !== false && (
-        <div className="mt-16 max-w-5xl mx-auto rounded-3xl border border-slate-800 bg-slate-900/80 shadow-2xl backdrop-blur-xl overflow-hidden text-left">
-          {/* Messenger Window Header */}
-          <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between">
-            <div className="flex items-center space-x-3.5">
-              <div className="relative">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white font-bold shadow-md shadow-indigo-500/20">
-                  <Bot className="w-5 h-5" />
-                </div>
-                <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 border-2 border-slate-950 animate-pulse" />
-              </div>
-              <div>
-                <div className="flex items-center space-x-1.5">
-                  <h3 className="text-sm font-bold text-white tracking-tight">{h.simPageName}</h3>
-                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">AI Bot</span>
-                </div>
-                <p className="text-[11px] text-slate-400 flex items-center space-x-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  <span>{h.simStatusText}</span>
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center space-x-3 text-slate-400">
-              <div className="hidden sm:flex items-center space-x-1 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                <span>Live Simulation</span>
-              </div>
-              <Phone className="w-4 h-4 hover:text-white cursor-pointer transition hidden sm:block" />
-              <Video className="w-4 h-4 hover:text-white cursor-pointer transition hidden sm:block" />
-              <Info className="w-4 h-4 hover:text-white cursor-pointer transition" />
-            </div>
-          </div>
-
-          {/* Conversation Chat Stream */}
-          <div className="p-5 sm:p-7 space-y-4 min-h-[380px] sm:min-h-[420px] bg-gradient-to-b from-slate-950/40 to-slate-900/60 flex flex-col justify-end">
-            {/* Timestamp */}
-            <div className="text-center my-1">
-              <span className="text-[10px] font-mono text-slate-500 uppercase tracking-wider bg-slate-950/60 px-3 py-1 rounded-full border border-slate-800">
-                Today 10:42 AM • Messenger
+            <h1 className="text-4xl sm:text-5xl xl:text-6xl font-extrabold tracking-tight text-white leading-[1.1]">
+              {h.headlinePrefix}{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-violet-300 to-indigo-200">
+                {h.headlineHighlight}
               </span>
+            </h1>
+
+            <p className="mt-6 text-base sm:text-lg text-slate-300 max-w-2xl mx-auto lg:mx-0 leading-relaxed">
+              {h.subtitle}
+            </p>
+
+            <div className="mt-9 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
+              <button
+                onClick={onGetStarted}
+                className="w-full sm:w-auto inline-flex items-center justify-center space-x-3 px-8 py-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base transition shadow-xl shadow-indigo-600/30"
+              >
+                <span>{h.primaryCta}</span>
+                <ArrowRight className="w-5 h-5" />
+              </button>
+              <a
+                href="#workflow-presentation"
+                className="w-full sm:w-auto inline-flex items-center justify-center px-8 py-4 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-200 font-semibold text-base transition"
+              >
+                <span>{h.secondaryCta}</span>
+              </a>
             </div>
 
-            {/* Turn 1: Customer Question */}
-            {chatStep >= 1 && (
-              <div className="flex items-end space-x-2.5 max-w-[85%] sm:max-w-[70%] animate-fade-in">
-                <div className="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs text-slate-300 font-bold shrink-0">
-                  T
-                </div>
-                <div className="bg-slate-800/90 border border-slate-700/70 rounded-2xl rounded-bl-sm p-4 text-slate-200 text-xs sm:text-sm shadow-md leading-relaxed">
-                  <p>Hello! Do you have the Black Edition wireless headset in stock?</p>
-                  <span className="text-[10px] text-slate-500 block text-right mt-1">10:42 AM</span>
-                </div>
-              </div>
-            )}
-
-            {/* AI Typing Indicator for Turn 1 */}
-            {chatStep === 2 && (
-              <div className="flex items-center space-x-2 ml-auto animate-fade-in">
-                <div className="bg-indigo-600/40 border border-indigo-500/30 rounded-2xl rounded-br-sm px-4 py-3 flex items-center space-x-1.5 shadow-md">
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '300ms' }} />
-                </div>
-              </div>
-            )}
-
-            {/* Turn 2: AI Consultant Response */}
-            {chatStep >= 3 && (
-              <div className="flex items-end space-x-2.5 max-w-[88%] sm:max-w-[75%] ml-auto justify-end animate-fade-in">
-                <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-2xl rounded-br-sm p-4 text-white text-xs sm:text-sm shadow-xl shadow-indigo-600/20 leading-relaxed space-y-1.5">
-                  <p>
-                    Hello! Yes, we have 4 units left of <strong>Black Edition</strong> at <strong>৳2,490</strong> with 1-Year Official Warranty.
-                  </p>
-                  <p className="text-indigo-100 text-[11px] sm:text-xs">
-                    Would you like to confirm an order today with free express delivery?
-                  </p>
-                  <div className="flex items-center justify-between pt-1 border-t border-indigo-400/20 text-[10px] text-indigo-200">
-                    <span className="flex items-center space-x-1">
-                      <Zap className="w-3 h-3 text-amber-300" />
-                      <span>Gemini 1.5 Flash • 0.8s response</span>
-                    </span>
-                    <span className="flex items-center space-x-1">
-                      <span>10:42 AM</span>
-                      <CheckCheck className="w-3.5 h-3.5 text-indigo-300" />
-                    </span>
+            <div className="mt-10 flex flex-wrap items-center justify-center lg:justify-start gap-5 sm:gap-8 text-xs sm:text-sm text-slate-400">
+              {badges.map((badgeText, idx) => {
+                const Icon = badgeIcons[idx % badgeIcons.length];
+                return (
+                  <div key={idx} className="flex items-center space-x-2">
+                    <Icon className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{badgeText}</span>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Turn 3: Customer Order Details */}
-            {chatStep >= 4 && (
-              <div className="flex items-end space-x-2.5 max-w-[85%] sm:max-w-[70%] animate-fade-in">
-                <div className="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs text-slate-300 font-bold shrink-0">
-                  T
-                </div>
-                <div className="bg-slate-800/90 border border-slate-700/70 rounded-2xl rounded-bl-sm p-4 text-slate-200 text-xs sm:text-sm shadow-md leading-relaxed">
-                  <p>Yes please! My name is Tanvir Ahmed, phone: 01712-345678, Dhanmondi 27, Dhaka.</p>
-                  <span className="text-[10px] text-slate-500 block text-right mt-1">10:43 AM</span>
-                </div>
-              </div>
-            )}
-
-            {/* AI Typing Indicator for Turn 3 */}
-            {chatStep === 5 && (
-              <div className="flex items-center space-x-2 ml-auto animate-fade-in">
-                <div className="bg-indigo-600/40 border border-indigo-500/30 rounded-2xl rounded-br-sm px-4 py-3 flex items-center space-x-1.5 shadow-md">
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <span className="w-2 h-2 rounded-full bg-indigo-300 animate-bounce" style={{ animationDelay: '300ms' }} />
-                </div>
-              </div>
-            )}
-
-            {/* Turn 4: AI Order Confirmation & Auto Sync */}
-            {chatStep >= 6 && (
-              <div className="flex items-end space-x-2.5 max-w-[88%] sm:max-w-[75%] ml-auto justify-end animate-fade-in">
-                <div className="bg-gradient-to-r from-indigo-600 to-violet-600 rounded-2xl rounded-br-sm p-4 text-white text-xs sm:text-sm shadow-xl shadow-indigo-600/20 leading-relaxed space-y-2">
-                  <p className="font-bold text-white flex items-center space-x-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                    <span>Order Confirmed, Tanvir!</span>
-                  </p>
-                  <div className="p-2.5 rounded-xl bg-black/20 border border-white/10 text-xs space-y-1 font-mono">
-                    <p>• Item: Black Edition Headset (৳2,490)</p>
-                    <p>• Payment: Cash on Delivery (Free Delivery)</p>
-                    <p>• Delivery Address: Dhanmondi 27, Dhaka</p>
-                    <p>• Dispatch: Within 24 Hours</p>
-                  </div>
-
-                  {/* Google Sheets Live Sync Chip */}
-                  <div className="p-2 rounded-lg bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs flex items-center justify-between font-sans">
-                    <span className="flex items-center space-x-1.5">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-300" />
-                      <span>Synced to Google Sheets #ORD-9842</span>
-                    </span>
-                    <span className="font-bold text-[10px] text-emerald-300 uppercase">Automated</span>
-                  </div>
-
-                  <div className="flex items-center justify-end text-[10px] text-indigo-200 pt-0.5">
-                    <span className="flex items-center space-x-1">
-                      <span>10:43 AM</span>
-                      <CheckCheck className="w-3.5 h-3.5 text-indigo-300" />
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
+                );
+              })}
+            </div>
           </div>
 
-          {/* Messenger Bottom Quick Reply Bar */}
-          <div className="p-3 sm:p-4 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between text-xs text-slate-400">
-            <span className="font-mono text-[11px] text-indigo-400 flex items-center space-x-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Simulating 24/7 Autopilot order capture</span>
-            </span>
-            <button
-              onClick={() => setChatStep(1)}
-              className="text-[11px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition"
+          {/* RIGHT 35%: iPhone 17 Pro Max Live Auto-Bot Chatting */}
+          <div className="w-full lg:w-[35%] flex justify-center">
+            <IPhone17ProMax
+              batteryLevel={96}
+              frameColor="graphite"
+              signalStrength={4}
+              time="10:42"
+              screenHeightClass="h-[555px]"
+              maxWidthClass="max-w-[286px]"
             >
-              Replay Chat
-            </button>
+              <div className="flex flex-1 flex-col bg-slate-950 text-slate-100">
+                {/* Mobile Messenger Chat Header */}
+                <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/95 px-3 py-2.5">
+                  <div className="flex items-center space-x-2 min-w-0">
+                    <div className="relative shrink-0">
+                      <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center text-white shadow">
+                        <Bot className="h-4 w-4" />
+                      </div>
+                      <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-slate-900 animate-pulse" />
+                    </div>
+                    <div className="min-w-0 leading-tight">
+                      <span className="block text-[11px] font-bold text-white truncate">
+                        {h.simPageName || 'AudioCraft BD'}
+                      </span>
+                      <p className="text-[9px] text-emerald-400 truncate">
+                        Active Now
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-2 text-slate-400 shrink-0">
+                    <Phone className="h-3.5 w-3.5" />
+                    <Video className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+
+                {/* Mobile Chat Messages Container */}
+                <div className="flex-1 flex flex-col justify-end space-y-2.5 p-3 overflow-y-auto bg-gradient-to-b from-slate-950 to-slate-900/80">
+                  <div className="text-center">
+                    <span className="text-[8px] font-mono uppercase tracking-wider text-slate-500 bg-slate-900 px-2 py-0.5 rounded-full border border-slate-800">
+                      Today 10:42 AM • Messenger
+                    </span>
+                  </div>
+
+                  {/* Turn 1: Real User */}
+                  {chatStep >= 1 && (
+                    <div className="flex items-end space-x-1.5 max-w-[86%] animate-fade-in">
+                      <div className="h-5 w-5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[9px] font-bold text-slate-300 shrink-0">
+                        T
+                      </div>
+                      <div className="rounded-2xl rounded-bl-xs bg-slate-800 border border-slate-700/70 px-2.5 py-2 text-[10px] text-slate-100 leading-snug">
+                        <p>Hello! Do you have Black Edition wireless headset in stock?</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* AI Typing 1 */}
+                  {chatStep === 2 && (
+                    <div className="ml-auto flex items-center space-x-1 rounded-2xl rounded-br-xs bg-indigo-600/40 border border-indigo-500/30 px-3 py-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '150ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '300ms' }} />
+                    </div>
+                  )}
+
+                  {/* Turn 2: AI Bot Reply */}
+                  {chatStep >= 3 && (
+                    <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-xs bg-gradient-to-r from-indigo-600 to-violet-600 px-2.5 py-2 text-[10px] text-white shadow-lg shadow-indigo-600/20 leading-snug space-y-1 animate-fade-in">
+                      <p>
+                        Yes! 4 units left of <strong>Black Edition</strong> at <strong>৳2,490</strong> with 1-Year Warranty. Want me to book an order?
+                      </p>
+                      <div className="flex items-center justify-end space-x-1 border-t border-white/15 pt-1 text-[8px] text-indigo-200">
+                        <span>10:42 AM</span>
+                        <CheckCheck className="h-2.5 w-2.5 text-indigo-200" />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Turn 3: Real User Confirms */}
+                  {chatStep >= 4 && (
+                    <div className="flex items-end space-x-1.5 max-w-[86%] animate-fade-in">
+                      <div className="h-5 w-5 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-[9px] font-bold text-slate-300 shrink-0">
+                        T
+                      </div>
+                      <div className="rounded-2xl rounded-bl-xs bg-slate-800 border border-slate-700/70 px-2.5 py-2 text-[10px] text-slate-100 leading-snug">
+                        <p>Yes! Tanvir Ahmed, 01712-345678, Dhanmondi 27, Dhaka.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* AI Typing 2 */}
+                  {chatStep === 5 && (
+                    <div className="ml-auto flex items-center space-x-1 rounded-2xl rounded-br-xs bg-indigo-600/40 border border-indigo-500/30 px-3 py-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '0ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '150ms' }} />
+                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-200 animate-bounce" style={{ animationDelay: '300ms' }} />
+                    </div>
+                  )}
+
+                  {/* Turn 4: Auto Order Confirmed + Sheet Sync */}
+                  {chatStep >= 6 && (
+                    <div className="ml-auto max-w-[90%] rounded-2xl rounded-br-xs bg-gradient-to-r from-indigo-600 to-violet-600 p-2.5 text-[10px] text-white shadow-lg shadow-indigo-600/20 space-y-1.5 animate-fade-in">
+                      <p className="font-bold flex items-center space-x-1">
+                        <CheckCircle2 className="h-3 w-3 text-emerald-300 shrink-0" />
+                        <span>Order Confirmed, Tanvir!</span>
+                      </p>
+                      <div className="rounded-lg bg-black/25 px-2 py-1.5 text-[9px] font-mono space-y-0.5 border border-white/10">
+                        <p>• Headset (৳2,490 • COD)</p>
+                        <p>• Dhanmondi 27, Dhaka</p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 rounded-md bg-emerald-500/20 border border-emerald-400/30 px-2 py-1 text-[8px] text-emerald-200">
+                        <span className="flex items-center space-x-1 truncate">
+                          <FileSpreadsheet className="h-2.5 w-2.5 text-emerald-300 shrink-0" />
+                          <span className="truncate">Synced Sheet #ORD-9842</span>
+                        </span>
+                        <span className="font-bold text-emerald-300 shrink-0">AUTO</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Mobile Composer Bottom Bar */}
+                <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-slate-900 px-2.5 py-2">
+                  <div className="flex-1 rounded-full bg-slate-950 border border-slate-800 px-3 py-1 text-[9px] text-slate-400 truncate">
+                    Auto-reply running 24/7...
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setChatStep(1)}
+                    className="h-6 px-2 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[9px] font-bold inline-flex items-center space-x-1 transition shrink-0"
+                    title="Replay Conversation"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    <span>Replay</span>
+                  </button>
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-800 text-indigo-400 shrink-0">
+                    <Send className="h-3 w-3" />
+                  </span>
+                </div>
+              </div>
+            </IPhone17ProMax>
           </div>
         </div>
-        )}
       </div>
     </section>
   );
 }
-
