@@ -27,24 +27,17 @@ import { supabase, isSupabaseConfigured } from '../../lib/supabaseClient';
 import { getEffectiveUserQuota, fetchSupabaseQuotaUsage, incrementQuotaUsage } from '../../lib/knowledgeLibrary';
 import {
   getSavedGoogleSession,
+  saveGoogleSession,
+  extractGoogleId,
+  parseBdScheduleMs,
+  toBdPickerValue,
+  formatBdSheetDateTime,
+  formatBdUiDisplay,
   uploadImageToDrive,
   upsertContentSheetRow,
   moveDriveFileToFolder
 } from '../../lib/googleWorkspaceApi';
 import ScheduleDateTimePicker from './ScheduleDateTimePicker';
-
-/* Helper to extract Sheet ID or Drive Folder ID from a full URL or raw ID */
-const extractGoogleId = (urlOrId = '') => {
-  const trimmed = String(urlOrId).trim();
-  if (!trimmed) return '';
-  const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-  if (sheetMatch) return sheetMatch[1];
-  const folderMatch = trimmed.match(/\/folders\/([a-zA-Z0-9-_]+)/);
-  if (folderMatch) return folderMatch[1];
-  const fileMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9-_]+)/);
-  if (fileMatch) return fileMatch[1];
-  return trimmed;
-};
 
 export default function AutoPostScheduler({
   pages = [],
@@ -96,8 +89,10 @@ export default function AutoPostScheduler({
   const [selectedPlatforms, setSelectedPlatforms] = useState(['facebook', 'instagram', 'linkedin']);
   const [publishMode, setPublishMode] = useState('schedule'); /* 'now' | 'schedule' */
   const [scheduledAt, setScheduledAt] = useState(() => {
-    return new Date(Date.now() + 3600 * 1000 * 2).toISOString().slice(0, 16);
+    return toBdPickerValue(Date.now() + 3600 * 1000 * 2);
   });
+  const autoRunningRef = useRef(false);
+  const latestStateRef = useRef({});
 
   const [platformDropdownOpen, setPlatformDropdownOpen] = useState(false);
   const platformDropdownRef = useRef(null);
@@ -282,9 +277,11 @@ export default function AutoPostScheduler({
         let generatedDriveLink = '';
 
         /* 1. Upload directly via connected Google Drive OAuth session if signed in */
-        if (googleSession?.accessToken) {
+        const liveSession = getSavedGoogleSession(userId);
+        if (liveSession !== googleSession) setGoogleSession(liveSession);
+        if (liveSession?.accessToken) {
           try {
-            const driveResult = await uploadImageToDrive(googleSession.accessToken, file, folderId);
+            const driveResult = await uploadImageToDrive(liveSession.accessToken, file, folderId);
             generatedDriveLink = driveResult.directUrl || driveResult.webViewLink;
           } catch (driveErr) {
             console.warn('Direct Drive API upload fallback to n8n:', driveErr);
@@ -357,8 +354,8 @@ export default function AutoPostScheduler({
         linkedin: activeLi ? { author_urn: activeLi.page_id, access_token: activeLi.page_access_token } : null
       };
 
-      const isoScheduledAt = (postPayload.publishMode || publishMode) === 'schedule' && postPayload.scheduledAt
-        ? new Date(postPayload.scheduledAt).toISOString()
+      const bdScheduledAt = (postPayload.publishMode || publishMode) === 'schedule' && postPayload.scheduledAt
+        ? formatBdSheetDateTime(postPayload.scheduledAt)
         : '';
 
       const res = await fetch(masterAutoPostWebhook, {
@@ -373,7 +370,7 @@ export default function AutoPostScheduler({
           quota_already_counted: true,
           publishMode: postPayload.publishMode || publishMode,
           ...postPayload,
-          scheduledAt: isoScheduledAt,
+          scheduledAt: bdScheduledAt,
           sheet_already_logged: Boolean(postPayload.sheet_already_logged),
           drive_already_moved: Boolean(postPayload.drive_already_moved),
           notification_email: userProfile?.email || '',
@@ -460,10 +457,13 @@ export default function AutoPostScheduler({
     }
 
     setSubmitting(true);
-    const activeToken = googleSession?.accessToken || '';
+    const liveSession = getSavedGoogleSession(userId);
+    setGoogleSession(liveSession);
+    const activeToken = liveSession?.accessToken || '';
     const sheetId = extractGoogleId(googleSheetLink);
     const postedFolderId = extractGoogleId(googleDrivePostedLink);
-    const scheduledIso = publishMode === 'schedule' && scheduledAt ? new Date(scheduledAt).toISOString() : '';
+    const mediaDriveId = extractGoogleId(mediaUrl.trim());
+    const scheduledBd = publishMode === 'schedule' && scheduledAt ? formatBdSheetDateTime(scheduledAt) : '';
 
     const newPost = {
       id: `post_${Date.now()}`,
@@ -474,7 +474,7 @@ export default function AutoPostScheduler({
       platforms: [...selectedPlatforms],
       sheetSynced: Boolean(googleSheetLink),
       driveSynced: Boolean(googleDriveFolderLink || mediaUrl),
-      scheduledAt: publishMode === 'now' ? '' : scheduledIso,
+      scheduledAt: publishMode === 'now' ? '' : scheduledBd,
       status: publishMode === 'now' ? 'Published' : 'Scheduled in Sheet',
       createdAt: new Date().toISOString()
     };
@@ -483,28 +483,37 @@ export default function AutoPostScheduler({
     let sheetAlreadyLogged = false;
     let driveAlreadyMoved = false;
 
-    /* For Schedule mode, update user's Google Sheet directly if connected so no n8n OAuth expiry blocks it */
+    /* For Schedule mode, always append a new row directly so earlier Scheduled/Posted rows remain intact */
     if (publishMode === 'schedule' && activeToken && sheetId) {
-      const shRes = await upsertContentSheetRow(activeToken, sheetId, {
-        Title: newPost.title,
-        Caption: newPost.caption,
-        Media_URL: newPost.mediaUrl,
-        Platforms: newPost.platforms.join(', '),
-        Scheduled_At: scheduledIso,
-        Status: 'Scheduled'
-      });
+      const shRes = await upsertContentSheetRow(
+        activeToken,
+        sheetId,
+        {
+          Title: newPost.title,
+          Caption: newPost.caption,
+          Media_URL: newPost.mediaUrl,
+          Platforms: newPost.platforms.join(', '),
+          Scheduled_At: scheduledBd,
+          Status: 'Scheduled'
+        },
+        { forceAppend: true }
+      );
       if (shRes.ok) {
         sheetAlreadyLogged = true;
-      } else if (shRes.reason) {
-        clientWarnings.push(`Google Sheet: ${shRes.reason}`);
+      } else {
+        if (shRes.authExpired) {
+          saveGoogleSession(userId, null);
+          setGoogleSession(null);
+        }
+        if (shRes.reason) clientWarnings.push(`Google Sheet: ${shRes.reason}`);
       }
     }
 
-    /* For Direct Publish with live Google session, let n8n publish FB/IG/LI first, then browser moves photo & logs Sheet cleanly */
+    /* For Direct Publish with live Google session, let n8n publish FB/IG/LI first, then browser moves photo & appends Sheet cleanly */
     if (publishMode === 'now' && activeToken && sheetId) {
       sheetAlreadyLogged = true;
     }
-    if (publishMode === 'now' && activeToken && newPost.mediaUrl && postedFolderId) {
+    if (publishMode === 'now' && activeToken && mediaDriveId && postedFolderId) {
       driveAlreadyMoved = true;
     }
 
@@ -521,20 +530,37 @@ export default function AutoPostScheduler({
     }
 
     if (publishMode === 'now' && activeToken) {
-      if (newPost.mediaUrl && postedFolderId) {
+      if (mediaDriveId && postedFolderId) {
         const mvRes = await moveDriveFileToFolder(activeToken, newPost.mediaUrl, postedFolderId);
-        if (!mvRes.ok && mvRes.reason) clientWarnings.push(`Drive Move: ${mvRes.reason}`);
+        if (!mvRes.ok) {
+          if (mvRes.authExpired) {
+            saveGoogleSession(userId, null);
+            setGoogleSession(null);
+          }
+          if (mvRes.reason) clientWarnings.push(`Drive Move: ${mvRes.reason}`);
+        }
       }
       if (sheetId) {
-        const shRes = await upsertContentSheetRow(activeToken, sheetId, {
-          Title: newPost.title,
-          Caption: newPost.caption,
-          Media_URL: newPost.mediaUrl,
-          Platforms: newPost.platforms.join(', '),
-          Scheduled_At: '',
-          Status: 'Posted'
-        });
-        if (!shRes.ok && shRes.reason) clientWarnings.push(`Google Sheet: ${shRes.reason}`);
+        const shRes = await upsertContentSheetRow(
+          activeToken,
+          sheetId,
+          {
+            Title: newPost.title,
+            Caption: newPost.caption,
+            Media_URL: newPost.mediaUrl,
+            Platforms: newPost.platforms.join(', '),
+            Scheduled_At: '',
+            Status: 'Posted'
+          },
+          { forceAppend: true }
+        );
+        if (!shRes.ok) {
+          if (shRes.authExpired) {
+            saveGoogleSession(userId, null);
+            setGoogleSession(null);
+          }
+          if (shRes.reason) clientWarnings.push(`Google Sheet: ${shRes.reason}`);
+        }
       }
     }
 
@@ -565,15 +591,18 @@ export default function AutoPostScheduler({
     setTimeout(() => setToastMsg(''), 4500);
   };
 
-  const handleTriggerNow = async (post) => {
+  const handleTriggerNow = async (post, overrideList = null) => {
     setErrorMsg('');
     setWarnMsg('');
     setTriggeringId(post.id);
-    const activeToken = googleSession?.accessToken || '';
+    const liveSession = getSavedGoogleSession(userId);
+    setGoogleSession(liveSession);
+    const activeToken = liveSession?.accessToken || '';
     const sheetId = extractGoogleId(googleSheetLink);
     const postedFolderId = extractGoogleId(googleDrivePostedLink);
+    const mediaDriveId = extractGoogleId(post.mediaUrl || '');
     const sheetAlreadyLogged = Boolean(activeToken && sheetId);
-    const driveAlreadyMoved = Boolean(activeToken && post.mediaUrl && postedFolderId);
+    const driveAlreadyMoved = Boolean(activeToken && mediaDriveId && postedFolderId);
 
     const dispatchRes = await dispatchToN8n({
       ...post,
@@ -590,24 +619,46 @@ export default function AutoPostScheduler({
 
     const clientWarnings = [];
     if (activeToken) {
-      if (post.mediaUrl && postedFolderId) {
+      if (mediaDriveId && postedFolderId) {
         const mvRes = await moveDriveFileToFolder(activeToken, post.mediaUrl, postedFolderId);
-        if (!mvRes.ok && mvRes.reason) clientWarnings.push(`Drive Move: ${mvRes.reason}`);
+        if (!mvRes.ok) {
+          if (mvRes.authExpired) {
+            saveGoogleSession(userId, null);
+            setGoogleSession(null);
+          }
+          if (mvRes.reason) clientWarnings.push(`Drive Move: ${mvRes.reason}`);
+        }
       }
       if (sheetId) {
-        const shRes = await upsertContentSheetRow(activeToken, sheetId, {
-          Title: post.title,
-          Caption: post.caption,
-          Media_URL: post.mediaUrl,
-          Platforms: Array.isArray(post.platforms) ? post.platforms.join(', ') : String(post.platforms || ''),
-          Scheduled_At: post.scheduledAt || '',
-          Status: 'Posted'
-        });
-        if (!shRes.ok && shRes.reason) clientWarnings.push(`Google Sheet: ${shRes.reason}`);
+        const shRes = await upsertContentSheetRow(
+          activeToken,
+          sheetId,
+          {
+            Title: post.title,
+            Caption: post.caption,
+            Media_URL: post.mediaUrl,
+            Platforms: Array.isArray(post.platforms) ? post.platforms.join(', ') : String(post.platforms || ''),
+            Scheduled_At: post.scheduledAt ? formatBdSheetDateTime(post.scheduledAt) : '',
+            Status: 'Posted'
+          },
+          { forceAppend: false, scheduledAtToMatch: post.scheduledAt || '' }
+        );
+        if (!shRes.ok) {
+          if (shRes.authExpired) {
+            saveGoogleSession(userId, null);
+            setGoogleSession(null);
+          }
+          if (shRes.reason) clientWarnings.push(`Google Sheet: ${shRes.reason}`);
+        }
       }
     }
 
-    const updated = posts.map(p => (p.id === post.id ? { ...p, status: 'Published' } : p));
+    const sourceList = Array.isArray(overrideList) ? overrideList : posts;
+    const updated = sourceList.map(p => (
+      p.id === post.id
+        ? { ...p, status: 'Published', needsClientGoogleSync: false, clientGoogleSynced: true }
+        : p
+    ));
     await persistPosts(updated);
     setTriggeringId(null);
     const allWarns = [...clientWarnings, ...(dispatchRes.warnings || [])];
@@ -617,6 +668,129 @@ export default function AutoPostScheduler({
     setToastMsg(`"${post.title}" published across selected platforms!`);
     setTimeout(() => setToastMsg(''), 3500);
   };
+
+  latestStateRef.current = {
+    posts,
+    userProfile,
+    userId,
+    googleSheetLink,
+    googleDrivePostedLink,
+    masterAutoPostWebhook,
+    fbConnected,
+    igConnected,
+    liConnected,
+    submitting,
+    triggeringId,
+    handleTriggerNow,
+    persistPosts
+  };
+
+  /* Automatic due-post publisher & Sheet/Drive sync loop (every 20s + on load) */
+  useEffect(() => {
+    const syncAndRunDuePosts = async () => {
+      const st = latestStateRef.current;
+      if (autoRunningRef.current || st.submitting || st.triggeringId) return;
+      autoRunningRef.current = true;
+      try {
+        let currentPosts = Array.isArray(st.posts) ? st.posts : [];
+
+        /* 1. Pull latest queue from Supabase first so we never duplicate a post n8n already published */
+        if (isSupabaseConfigured() && st.userProfile?.id) {
+          const { data } = await supabase
+            .from('platform_settings')
+            .select('setting_value')
+            .eq('setting_key', `user_scheduled_posts_${st.userProfile.id}`)
+            .maybeSingle();
+          if (data?.setting_value) {
+            try {
+              const remotePosts = JSON.parse(data.setting_value);
+              if (Array.isArray(remotePosts)) {
+                currentPosts = remotePosts;
+                setPosts(remotePosts);
+                localStorage.setItem('saas_scheduled_posts', JSON.stringify(remotePosts));
+              }
+            } catch {
+              /* ignore parse error */
+            }
+          }
+        }
+
+        /* 2. If n8n published any scheduled post on backend while Sheet/Drive was disconnected, finish client sync cleanly */
+        const liveSession = getSavedGoogleSession(st.userId);
+        const activeToken = liveSession?.accessToken || '';
+        const sheetId = extractGoogleId(st.googleSheetLink);
+        const postedFolderId = extractGoogleId(st.googleDrivePostedLink);
+
+        if (activeToken && (sheetId || postedFolderId)) {
+          let syncedAny = false;
+          const syncedList = [];
+          for (const p of currentPosts) {
+            if (p.status === 'Published' && p.needsClientGoogleSync) {
+              const mediaDriveId = extractGoogleId(p.mediaUrl || '');
+              if (mediaDriveId && postedFolderId) {
+                await moveDriveFileToFolder(activeToken, p.mediaUrl, postedFolderId).catch(() => {});
+              }
+              if (sheetId) {
+                await upsertContentSheetRow(
+                  activeToken,
+                  sheetId,
+                  {
+                    Title: p.title,
+                    Caption: p.caption,
+                    Media_URL: p.mediaUrl,
+                    Platforms: Array.isArray(p.platforms) ? p.platforms.join(', ') : String(p.platforms || ''),
+                    Scheduled_At: p.scheduledAt ? formatBdSheetDateTime(p.scheduledAt) : '',
+                    Status: 'Posted'
+                  },
+                  { forceAppend: false, scheduledAtToMatch: p.scheduledAt || '' }
+                ).catch(() => {});
+              }
+              syncedAny = true;
+              syncedList.push({ ...p, needsClientGoogleSync: false, clientGoogleSynced: true });
+            } else {
+              syncedList.push(p);
+            }
+          }
+          if (syncedAny) {
+            currentPosts = syncedList;
+            await st.persistPosts(syncedList);
+          }
+        }
+
+        /* 3. Publish earliest overdue scheduled post whose BD schedule time has arrived */
+        const nowMs = Date.now();
+        const duePost = currentPosts
+          .filter((p) => {
+            if (!p || p.status === 'Published') return false;
+            const dueMs = parseBdScheduleMs(p.scheduledAt);
+            return Number.isFinite(dueMs) && nowMs >= dueMs;
+          })
+          .sort((a, b) => parseBdScheduleMs(a.scheduledAt) - parseBdScheduleMs(b.scheduledAt))[0];
+
+        if (duePost) {
+          const plats = Array.isArray(duePost.platforms) ? duePost.platforms : [];
+          const hasValidCred = plats.some((pl) => {
+            if (pl === 'facebook') return st.fbConnected?.some((c) => Boolean(c.page_id && c.page_access_token));
+            if (pl === 'instagram') return st.igConnected?.some((c) => Boolean(c.page_id && c.page_access_token));
+            if (pl === 'linkedin') return st.liConnected?.some((c) => Boolean(c.page_id && c.page_access_token));
+            return false;
+          });
+          if (hasValidCred) {
+            await st.handleTriggerNow(duePost, currentPosts);
+          }
+        }
+      } finally {
+        autoRunningRef.current = false;
+      }
+    };
+
+    const initialTimer = setTimeout(syncAndRunDuePosts, 2000);
+    const intervalId = setInterval(syncAndRunDuePosts, 20000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(intervalId);
+    };
+  }, [userId]);
 
   const handleDeletePost = async (postId) => {
     const updated = posts.filter(p => p.id !== postId);
@@ -952,7 +1126,7 @@ export default function AutoPostScheduler({
               {publishMode === 'schedule' && (
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                    Scheduled Date &amp; Time
+                    Scheduled Date &amp; Time (BD Time • UTC+6)
                   </label>
                   <ScheduleDateTimePicker
                     value={scheduledAt}
@@ -1062,7 +1236,7 @@ export default function AutoPostScheduler({
                       </div>
 
                       <span className="text-slate-400 font-mono">
-                        Schedule: {post.scheduledAt ? post.scheduledAt.replace('T', ' ') : 'Immediate'}
+                        Schedule: {post.scheduledAt ? formatBdUiDisplay(post.scheduledAt) : 'Immediate'}
                       </span>
                     </div>
                   </div>
