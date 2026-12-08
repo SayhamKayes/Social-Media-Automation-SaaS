@@ -193,7 +193,7 @@ export default function DashboardOverview({
                 </span>
               </div>
               <p className="text-xs text-amber-200/90 mt-1 leading-relaxed">
-                Your 30-day Free Trial period has ended and automated AI bot replies are now halted. To continue using the AutoReply system and reactivate your bots, please choose and pay for a subscription package.
+                Your 30-day Free Trial period has ended and automated AI bot replies are now halted. To continue using the SKzBOT system and reactivate your bots, please choose and pay for a subscription package.
               </p>
             </div>
           </div>
