@@ -212,6 +212,8 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
   const [settings, setSettings] = useState({
     meta_app_id: '',
     meta_app_secret: '',
+    linkedin_client_id: '',
+    linkedin_client_secret: '',
     gemini_api_key: '',
     webhook_url: 'https://social-automation-saas-dfg4.onrender.com/webhook/facebook-messenger-saas',
     autopost_webhook_url: 'https://social-automation-saas-dfg4.onrender.com/webhook/social-auto-post',
