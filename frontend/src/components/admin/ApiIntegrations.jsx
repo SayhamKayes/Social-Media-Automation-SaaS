@@ -254,7 +254,7 @@ export default function ApiIntegrations({
     try {
       const created = await createAutoPostSpreadsheet(
         googleSession.accessToken,
-        'AutoReply AI Social Content Queue',
+        'SKzBOT Social Content Queue',
         n8nSheetsEmail
       );
       setDriveSheets((prev) => [created, ...prev]);
@@ -471,7 +471,7 @@ export default function ApiIntegrations({
               )}
             </div>
             <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-              Sign in with Google Drive to auto-create your <strong>Content Sheet</strong>, <strong>Upcoming Post</strong>, and <strong>Posted Content</strong> folders inside <strong>AutoReply AI Social Photos</strong>.
+              Sign in with Google Drive to auto-create your <strong>Content Sheet</strong>, <strong>Upcoming Post</strong>, and <strong>Posted Content</strong> folders inside <strong>SKzBOT Social Photos</strong>.
             </p>
           </div>
 
