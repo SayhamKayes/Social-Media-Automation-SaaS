@@ -144,7 +144,7 @@ export default function TestChatSimulator({
   const isFreeTrial = (userProfile?.plan_tier || 'free').toLowerCase() === 'free';
   const isFreeTrialExpired = isFreeTrial && isSubscriptionExpired;
 
-  const brandName = businessProfile?.brandName || activePage?.page_name || 'AutoReply Sales Desk';
+  const brandName = businessProfile?.brandName || activePage?.page_name || 'SKzBOT Sales Desk';
 
   const makeInitialMessage = (targetBrand = brandName, cfg = flowConfig) => ({
     sender: 'bot',
@@ -387,7 +387,7 @@ export default function TestChatSimulator({
               onChange={(e) => {
                 setActivePageId(e.target.value);
                 const chosen = availablePages.find(p => p.page_id === e.target.value);
-                handleReset(chosen?.page_name || 'AutoReply Sales Desk');
+                handleReset(chosen?.page_name || 'SKzBOT Sales Desk');
               }}
               className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-semibold focus:outline-none focus:border-indigo-500"
             >
