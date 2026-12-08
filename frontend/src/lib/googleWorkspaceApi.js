@@ -279,7 +279,7 @@ export const shareDriveFilesBatch = async (accessToken, fileIds = [], targetEmai
 };
 
 export const createChatbotSpreadsheet = async (accessToken, businessName = 'Business', shareWithEmail = '') => {
-  const title = `${businessName} - AutoReply AI Catalog & Orders`;
+  const title = `${businessName} - SKzBOT Catalog & Orders`;
   const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
     headers: {
@@ -354,7 +354,7 @@ export const createChatbotSpreadsheet = async (accessToken, businessName = 'Busi
   };
 };
 
-export const createAutoPostSpreadsheet = async (accessToken, title = 'AutoReply AI Social Content Queue', shareWithEmail = '') => {
+export const createAutoPostSpreadsheet = async (accessToken, title = 'SKzBOT Social Content Queue', shareWithEmail = '') => {
   const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
     headers: {
@@ -400,7 +400,7 @@ export const createAutoPostSpreadsheet = async (accessToken, title = 'AutoReply 
   };
 };
 
-export const createDriveFolder = async (accessToken, name = 'AutoReply AI Media', shareWithEmail = '', parentId = '') => {
+export const createDriveFolder = async (accessToken, name = 'SKzBOT Media', shareWithEmail = '', parentId = '') => {
   const bodyPayload = {
     name,
     mimeType: 'application/vnd.google-apps.folder'
@@ -432,14 +432,14 @@ export const createDriveFolder = async (accessToken, name = 'AutoReply AI Media'
   };
 };
 
-/* Ensure parent "AutoReply AI Social Photos" contains "Upcoming Post" and "Posted Content" subfolders */
+/* Ensure parent "SKzBOT Social Photos" contains "Upcoming Post" and "Posted Content" subfolders */
 export const ensureAutoReplyDriveHierarchy = async (accessToken, shareWithEmail = '') => {
   const existingFolders = await listUserDriveFolders(accessToken);
   let createdAny = false;
 
-  let rootFolder = existingFolders.find((f) => f.name === 'AutoReply AI Social Photos');
+  let rootFolder = existingFolders.find((f) => f.name === 'SKzBOT Social Photos' || f.name === 'AutoReply AI Social Photos');
   if (!rootFolder) {
-    rootFolder = await createDriveFolder(accessToken, 'AutoReply AI Social Photos', shareWithEmail);
+    rootFolder = await createDriveFolder(accessToken, 'SKzBOT Social Photos', shareWithEmail);
     createdAny = true;
   } else if (shareWithEmail && shareWithEmail.trim()) {
     await shareDriveFileWithEmail(accessToken, rootFolder.id, shareWithEmail.trim(), 'writer');
@@ -486,7 +486,7 @@ export const ensureAutoReplyContentSheet = async (
   const sheetsList = Array.isArray(existingSheets)
     ? existingSheets
     : await listUserSpreadsheets(accessToken);
-  const existing = sheetsList.find((s) => s.name === 'AutoReply AI Social Content Queue');
+  const existing = sheetsList.find((s) => s.name === 'SKzBOT Social Content Queue' || s.name === 'AutoReply AI Social Content Queue');
   if (existing) {
     if (shareWithEmail && shareWithEmail.trim()) {
       await shareDriveFileWithEmail(accessToken, existing.id, shareWithEmail.trim(), 'writer');
@@ -501,7 +501,7 @@ export const ensureAutoReplyContentSheet = async (
   }
   const created = await createAutoPostSpreadsheet(
     accessToken,
-    'AutoReply AI Social Content Queue',
+    'SKzBOT Social Content Queue',
     shareWithEmail
   );
   return {
