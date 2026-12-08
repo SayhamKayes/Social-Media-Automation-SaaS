@@ -49,7 +49,7 @@ export function initSecurityGuard() {
   try {
     const bannerStyle = 'color: #c084fc; font-size: 20px; font-weight: bold; text-shadow: 1px 1px 2px black;';
     const warningStyle = 'color: #f59e0b; font-size: 13px; font-weight: bold;';
-    console.log('%cAutoReply Master Console', bannerStyle);
+    console.log('%cSKzBOT Master Console', bannerStyle);
     console.log('%cRestricted Administrative Zone: Unauthorized access, reverse engineering, and inspection are strictly prohibited.', warningStyle);
   } catch (err) {
     /* Ignore console errors */
