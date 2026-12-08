@@ -301,7 +301,7 @@ export default function AIAgentConfig({ pages = [], userProfile = null, onUpdate
       const currentPage = pages.find(p => p.page_id === selectedPageId);
       const created = await createChatbotSpreadsheet(
         googleSession.accessToken,
-        brandDisplayName || currentPage?.page_name || 'AutoReply Business',
+        brandDisplayName || currentPage?.page_name || 'SKzBOT Business',
         n8nSheetsEmail
       );
       setSpreadsheets(prev => [created, ...prev]);
