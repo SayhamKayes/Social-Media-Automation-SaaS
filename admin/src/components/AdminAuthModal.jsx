@@ -204,8 +204,8 @@ export default function AdminAuthModal({ isOpen, settings = {}, onAuthSuccess })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/95 backdrop-blur-xl select-none">
-      <div className="w-full max-w-md p-8 rounded-3xl bg-slate-900 border border-purple-500/40 shadow-2xl shadow-purple-900/30 space-y-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/95 backdrop-blur-xl select-none">
+      <div className="w-full max-w-md p-5 sm:p-8 rounded-2xl sm:rounded-3xl bg-slate-900 border border-purple-500/40 shadow-2xl shadow-purple-900/30 space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto">
         <div className="text-center space-y-2">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center mx-auto text-white shadow-xl shadow-purple-600/40">
             <Crown className="w-6 h-6 text-amber-300" />
