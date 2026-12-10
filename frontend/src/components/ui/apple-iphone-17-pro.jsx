@@ -47,7 +47,7 @@ export function IPhone17ProMax({
   const clampedSignal = Math.max(1, Math.min(4, Number(signalStrength) || 3));
 
   return (
-    <div className={`relative mx-auto w-full ${maxWidthClass} select-none`}>
+    <div className={`relative mx-auto w-full preserve-dark ${maxWidthClass} select-none`}>
       {/* Side Hardware Buttons */}
       <span className={`absolute -left-[3px] top-[96px] h-6 w-[3px] rounded-l ${palette.button}`} />
       <span className={`absolute -left-[3px] top-[134px] h-11 w-[3px] rounded-l ${palette.button}`} />
@@ -104,7 +104,7 @@ export function IPhone17ProMax({
             </div>
 
             {/* Screen Body */}
-            <div className="flex flex-1 flex-col overflow-y-auto">
+            <div className="flex flex-1 flex-col min-h-0 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
               {children}
             </div>
 
