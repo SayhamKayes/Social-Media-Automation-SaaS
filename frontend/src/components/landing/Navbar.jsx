@@ -160,30 +160,29 @@ export default function Navbar({
                 setMobileMenuOpen(false);
                 onGoToDashboard();
               }}
-              className={`inline-flex items-center space-x-1.5 sm:space-x-2 px-3 sm:px-5 py-2 sm:py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm transition shadow-lg shadow-indigo-600/30 ${
+              className={`hidden md:inline-flex items-center space-x-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-600/30 ${
                 scrolled ? 'rounded-full' : 'rounded-xl'
               }`}
             >
               <span>{b.dashboardLabel}</span>
-              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
             <>
               <button
                 onClick={() => onOpenAuth('login')}
-                className="hidden sm:inline-flex text-xs sm:text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition px-3 sm:px-4 py-2"
+                className="hidden md:inline-flex text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition px-4 py-2"
               >
                 {b.loginLabel}
               </button>
               <button
                 onClick={() => onOpenAuth('signup')}
-                className={`inline-flex items-center space-x-1.5 px-3 sm:px-5 py-2 sm:py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs sm:text-sm transition shadow-lg shadow-indigo-600/30 ${
+                className={`hidden md:inline-flex items-center space-x-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm transition shadow-lg shadow-indigo-600/30 ${
                   scrolled ? 'rounded-full' : 'rounded-xl'
                 }`}
               >
-                <span className="hidden sm:inline">{b.ctaLabel}</span>
-                <span className="sm:hidden">Start Free</span>
-                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>{b.ctaLabel}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </>
           )}
