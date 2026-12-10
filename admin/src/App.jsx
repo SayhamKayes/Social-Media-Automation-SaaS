@@ -94,7 +94,7 @@ const INITIAL_DEFAULT_PACKAGES = [
       '250K Messages / 2.5M AI Tokens',
       '60 Social Auto-Posts / Month',
       'Omnichannel Order Panel',
-      'Priority Gemini AI & Drive Sync'
+      'Priority Gemini & Drive Sync'
     ],
     is_popular: false,
     display_order: 3
