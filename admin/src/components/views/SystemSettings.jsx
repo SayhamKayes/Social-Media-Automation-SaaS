@@ -91,7 +91,7 @@ export default function SystemSettings({
       <div>
         <h2 className="text-2xl font-black text-white tracking-tight">Master APIs &amp; Ingestion Gateway</h2>
         <p className="text-xs text-slate-400 mt-1">
-          Configure root platform API credentials, master webhook endpoints, and Google Gemini AI keys.
+          Configure root platform API credentials, master webhook endpoints, and Gemini API keys.
         </p>
       </div>
 
@@ -309,7 +309,7 @@ export default function SystemSettings({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white flex items-center space-x-2">
               <Bot className="w-4 h-4 text-emerald-400" />
-              <span>Global Google Gemini AI API Key</span>
+              <span>Global Gemini API Key</span>
             </h3>
             <a
               href="https://aistudio.google.com/apikey"
