@@ -358,13 +358,14 @@ export default function SubscriptionCheckoutModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in select-none">
-      <div className="relative w-full max-w-2xl rounded-3xl bg-slate-900 border border-indigo-500/30 p-6 sm:p-8 shadow-2xl space-y-6 max-h-[92vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fade-in select-none">
+      <div className="relative w-full max-w-2xl rounded-2xl sm:rounded-3xl bg-slate-900 border border-indigo-500/30 p-4 sm:p-8 shadow-2xl space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto">
         {/* Close Button */}
         <button
           onClick={onClose}
           disabled={loading}
-          className="absolute top-5 right-5 text-slate-400 hover:text-white transition disabled:opacity-50"
+          aria-label="Close checkout"
+          className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition disabled:opacity-50"
         >
           <X className="w-5 h-5" />
         </button>
@@ -372,12 +373,12 @@ export default function SubscriptionCheckoutModal({
         {checkoutStep === 'form' ? (
           <>
             {/* Modal Header */}
-            <div className="flex items-center space-x-3 pb-4 border-b border-slate-800">
-              <div className="w-10 h-10 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center">
-                <CreditCard className="w-5 h-5" />
+            <div className="flex items-start sm:items-center space-x-3 pb-4 border-b border-slate-800 pr-9">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-white tracking-tight">
+                <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
                   Checkout &amp; Activate Subscription
                 </h3>
                 <p className="text-xs text-slate-400">
@@ -395,7 +396,7 @@ export default function SubscriptionCheckoutModal({
             )}
 
             {/* Selected Plan Summary Banner */}
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/40 border border-indigo-500/30 flex items-center justify-between">
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/40 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
                   {isTokenTopup ? 'AI Token Credit Top-Up' : 'Selected Subscription Tier'}
@@ -407,7 +408,7 @@ export default function SubscriptionCheckoutModal({
                     : (targetMaxPages >= 999 ? 'Unlimited Connected Pages' : `Up to ${targetMaxPages} Connected Business Pages`)}
                 </p>
               </div>
-              <div className="text-right">
+              <div className="sm:text-right">
                 <p className="text-xl font-black text-white">{displayCheckoutAmount}</p>
                 <p className="text-[11px] text-indigo-300 font-medium">
                   {displayCheckoutPeriod} {isYearlyPlan ? '• Yearly Plan' : ''}
