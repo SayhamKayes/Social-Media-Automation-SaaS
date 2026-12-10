@@ -350,7 +350,7 @@ export default function CustomPlanBuilderModal({
 
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
-                    <span className="font-bold text-slate-200">Monthly Gemini AI Tokens</span>
+                    <span className="font-bold text-slate-200">Monthly Gemini Tokens</span>
                     <span className="font-mono font-bold text-purple-300">
                       {(tokens >= 1000000 ? `${(tokens / 1000000).toFixed(1)}M` : `${Math.round(tokens / 1000)}K`)} ({fmtUnit(calc.breakdown.tokensCost)}/mo)
                     </span>
