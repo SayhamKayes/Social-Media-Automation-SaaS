@@ -140,6 +140,7 @@ export default function App() {
 
   /* Default active tab is Overview */
   const [activeTab, setActiveTab] = useState('overview');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   /* Unread Notification Dots State (disappears when tab is opened) */
   const [unreadTabs, setUnreadTabs] = useState({
@@ -1041,10 +1042,10 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
 
   return (
     /* Fixed Super Admin Shell: Fixed Header & Sidebar, Independent Scrolling Content */
-    <div className="h-screen bg-slate-950 text-slate-100 flex flex-col font-sans overflow-hidden select-none">
+    <div className="h-[100dvh] bg-slate-950 text-slate-100 flex flex-col font-sans overflow-hidden select-none">
       {/* Toast Notification Banner */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center space-x-2 px-4 py-3 rounded-xl bg-slate-900 border border-purple-500/40 text-purple-200 text-xs shadow-2xl shadow-purple-500/20 animate-bounce">
+        <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex items-center space-x-2 px-4 py-3 rounded-xl bg-slate-900 border border-purple-500/40 text-purple-200 text-xs shadow-2xl shadow-purple-500/20 max-w-[calc(100vw-2rem)]">
           {toast.type === 'success' ? (
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           ) : (
@@ -1058,15 +1059,22 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
       <AdminHeader
         adminUser={adminUser}
         settings={settings}
-        onLogout={() => setIsAuthModalOpen(true)}
+        isMobileSidebarOpen={mobileSidebarOpen}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
+        onLogout={() => {
+          setMobileSidebarOpen(false);
+          setIsAuthModalOpen(true);
+        }}
       />
 
       {/* Main Body with Fixed Sidebar + Scrollable View Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative">
         <AdminSidebar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           unreadTabs={unreadTabs}
+          isMobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
           pendingPaymentsCount={
             ledgerVisited
               ? 0
@@ -1074,14 +1082,14 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
           }
         />
 
-        <main className="flex-1 h-full overflow-y-auto p-6 md:p-8 bg-gradient-to-b from-slate-950 via-slate-900/60 to-slate-950">
-          <div className="max-w-7xl mx-auto space-y-6">
+        <main className="flex-1 h-full overflow-y-auto p-4 sm:p-6 md:p-8 bg-gradient-to-b from-slate-950 via-slate-900/60 to-slate-950">
+          <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6">
             {/* Top Toolbar */}
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
-              <div className="flex items-center space-x-2 text-xs text-slate-400">
-                <span className="text-purple-400 font-semibold uppercase tracking-wider">Console</span>
-                <span>/</span>
-                <span className="text-slate-200 capitalize font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+              <div className="flex items-center space-x-2 text-xs text-slate-400 min-w-0">
+                <span className="text-purple-400 font-semibold uppercase tracking-wider shrink-0">Console</span>
+                <span className="shrink-0">/</span>
+                <span className="text-slate-200 capitalize font-medium truncate">
                   {activeTab === 'pages'
                     ? 'Connected Apps'
                     : activeTab === 'payment_ledger'
@@ -1092,11 +1100,12 @@ const [users, setUsers] = useState(INITIAL_MOCK_USERS);
               <button
                 onClick={fetchData}
                 disabled={loading}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition"
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs border border-slate-800 transition shrink-0"
                 title="Sync database"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-purple-400 ${loading ? 'animate-spin' : ''}`} />
-                <span>Sync Live Data</span>
+                <span className="hidden sm:inline">Sync Live Data</span>
+                <span className="sm:hidden">Sync</span>
               </button>
             </div>
 
