@@ -540,8 +540,8 @@ export default function SocialMediaManager({
       {/* Header with Quota Pill */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-3">
-            <h2 className="text-2xl font-bold text-white tracking-tight">Social Media Channels</h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Social Media Channels</h2>
             <div className={`px-2.5 py-1 rounded-full text-xs font-bold border flex items-center space-x-1.5 ${
               isQuotaReached
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
@@ -553,12 +553,12 @@ export default function SocialMediaManager({
               </span>
             </div>
           </div>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">
             Connect Facebook, Instagram, WhatsApp, and LinkedIn credentials to power your n8n AI Chatbot and Auto-Posting workflows.
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => setShowTutorial(!showTutorial)}
             className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
@@ -857,18 +857,18 @@ export default function SocialMediaManager({
       {/* ADD / EDIT CREDENTIALS POP-UP MODAL FOR SELECTED PLATFORM (1-Click Sign In + Custom Credentials) */}
       {showAddForm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-xs"
           onClick={handleCancelForm}
           role="dialog"
           aria-modal="true"
           aria-label={`Connect ${currentPlatformMeta.name} Account`}
         >
           <div
-            className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-indigo-500/35 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-indigo-500/35 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 shrink-0">
+            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 shrink-0">
               <div className="flex items-center space-x-2.5">
                 <div className={`w-8 h-8 rounded-lg ${currentPlatformMeta.bg} flex items-center justify-center`}>
                   <PlatformIcon className={`w-4 h-4 ${currentPlatformMeta.color}`} />
@@ -895,7 +895,7 @@ export default function SocialMediaManager({
             </div>
 
             {/* Scrollable Body */}
-            <div className="p-6 overflow-y-auto space-y-6">
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-5 sm:space-y-6">
               {/* OPTION 1: 1-Click OAuth Sign In (shown when connecting a new account) */}
               {!editingPageId && (
                 <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-950 to-indigo-950/30 border border-indigo-500/30 space-y-4">
@@ -1070,7 +1070,7 @@ export default function SocialMediaManager({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
                       {currentPlatformMeta.tokenLabel}
                     </label>
