@@ -9,6 +9,7 @@ import {
   Video,
   FileSpreadsheet,
   CheckCheck,
+  ChevronDown,
   Send,
   Truck,
   PackageCheck
@@ -300,13 +301,21 @@ export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG
     return renderBotTextTurn(turn);
   };
 
+  const scrollToNextSection = () => {
+    const el = document.getElementById('pricing');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   return (
-    <section className="relative pt-24 pb-14 sm:pt-28 sm:pb-16 lg:pt-32 lg:pb-24 overflow-hidden">
+    <section className="relative min-h-[100dvh] flex flex-col justify-between pt-20 pb-6 sm:pt-24 sm:pb-8 lg:pt-24 lg:pb-8 overflow-hidden">
       {/* Subtle Ambient Background Gradients */}
       <div className="absolute top-0 left-1/4 w-[320px] sm:w-[480px] h-[320px] sm:h-[480px] bg-indigo-500/10 dark:bg-indigo-600/20 blur-[140px] sm:blur-[160px] rounded-full pointer-events-none" />
       <div className="absolute bottom-0 right-1/4 w-[260px] sm:w-[380px] h-[260px] sm:h-[380px] bg-violet-500/10 dark:bg-violet-600/15 blur-[130px] sm:blur-[150px] rounded-full pointer-events-none" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="flex-1 flex items-center w-full">
+      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-8">
           {/* LEFT 65%: Hero Copy, CTAs & Trust Points */}
           <div className="w-full lg:w-[65%] text-center lg:text-left">
@@ -335,6 +344,11 @@ export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG
               </button>
               <a
                 href="#workflow-presentation"
+                onClick={(e) => {
+                  e.preventDefault();
+                  const el = document.getElementById('workflow-presentation');
+                  if (el) el.scrollIntoView({ behavior: 'smooth' });
+                }}
                 className="w-full sm:w-auto inline-flex items-center justify-center px-7 sm:px-8 py-3.5 sm:py-4 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-900 shadow-sm dark:bg-slate-900/90 dark:hover:bg-slate-800 dark:border-slate-700/80 dark:text-slate-200 font-semibold text-sm sm:text-base transition"
               >
                 <span>{h.secondaryCta}</span>
@@ -424,6 +438,25 @@ export default function Hero({ onGetStarted, heroConfig = DEFAULT_LANDING_CONFIG
             </IPhone17ProMax>
           </div>
         </div>
+      </div>
+      </div>
+
+      {/* Scroll Below Indicator Button */}
+      <div className="relative z-10 mt-6 sm:mt-8 flex justify-center shrink-0">
+        <button
+          type="button"
+          onClick={scrollToNextSection}
+          aria-label="Scroll down to pricing section"
+          className="group inline-flex flex-col items-center gap-1.5 text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300 transition-colors focus:outline-none"
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-[0.2em]">
+            Scroll
+          </span>
+          <span className="w-7 h-11 rounded-full border-2 border-slate-300 dark:border-slate-700 group-hover:border-indigo-500 dark:group-hover:border-indigo-400 flex items-start justify-center p-1.5 transition-colors">
+            <span className="w-1.5 h-2.5 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-bounce" />
+          </span>
+          <ChevronDown className="w-4 h-4 -mt-0.5 text-indigo-600 dark:text-indigo-400 animate-bounce" />
+        </button>
       </div>
     </section>
   );
