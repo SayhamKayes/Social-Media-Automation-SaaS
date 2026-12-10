@@ -169,36 +169,41 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
 
       {/* Pop-Out Interactive Calendar & Rotating Dial Timer */}
       {isOpen && (
-        <div className="absolute left-0 bottom-full mb-2 z-50 w-full sm:w-[500px] p-4 rounded-2xl bg-slate-900 border border-indigo-500/40 shadow-2xl shadow-black/70 backdrop-blur-xl space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-            <div className="flex items-center space-x-2">
-              <RotateCw className="w-3.5 h-3.5 text-indigo-400" />
-              <span className="text-[11px] font-bold uppercase tracking-wider text-white">
-                Interactive Date &amp; Rotary Timer (BD • UTC+6)
-              </span>
-            </div>
+        <>
+          <div
+            className="sm:hidden fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-xs"
+            onClick={() => setIsOpen(false)}
+          />
+          <div className="fixed inset-x-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:inset-auto sm:top-auto sm:left-0 sm:bottom-full sm:mb-2 z-50 w-auto sm:w-[500px] max-h-[88dvh] overflow-y-auto p-3.5 sm:p-4 rounded-2xl bg-slate-900 border border-indigo-500/40 shadow-2xl shadow-black/70 backdrop-blur-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div className="flex items-center space-x-2">
+                <RotateCw className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white">
+                  Interactive Date &amp; Rotary Timer (BD • UTC+6)
+                </span>
+              </div>
 
-            <div className="flex items-center space-x-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setTimerMode('dial')}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
-                  timerMode === 'dial' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Rotary Dial
-              </button>
-              <button
-                type="button"
-                onClick={() => setTimerMode('wheel')}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
-                  timerMode === 'wheel' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                Spinner Wheel
-              </button>
+              <div className="flex items-center space-x-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setTimerMode('dial')}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+                    timerMode === 'dial' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Rotary Dial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTimerMode('wheel')}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+                    timerMode === 'wheel' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Spinner Wheel
+                </button>
+              </div>
             </div>
-          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
             {/* Left 6 Cols: Interactive Month Calendar */}
@@ -452,17 +457,18 @@ export default function ScheduleDateTimePicker({ value, onChange }) {
             </div>
           </div>
 
-          <div className="flex items-center justify-end pt-2 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              className="inline-flex items-center space-x-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/30"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>Set Schedule Time</span>
-            </button>
+            <div className="flex items-center justify-end pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="inline-flex items-center space-x-1.5 px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition shadow-md shadow-indigo-600/30"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Set Schedule Time</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );
