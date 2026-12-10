@@ -484,8 +484,8 @@ export default function PaymentGatewayManager() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                       Wallet / Merchant Number
                     </label>
@@ -577,8 +577,8 @@ export default function PaymentGatewayManager() {
                   </select>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                       Nagad Wallet Number
                     </label>
@@ -834,10 +834,10 @@ export default function PaymentGatewayManager() {
 
           {/* Transactions Table */}
           <div className="rounded-2xl bg-slate-900 border border-purple-500/20 overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Payment gateway transactions table" className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+                  <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold whitespace-nowrap">
                     <th className="py-3 px-4">Method</th>
                     <th className="py-3 px-4">TrxID / Reference</th>
                     <th className="py-3 px-4">Order / Plan</th>
