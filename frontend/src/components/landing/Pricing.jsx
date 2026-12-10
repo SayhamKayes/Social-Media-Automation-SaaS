@@ -195,7 +195,13 @@ export default function Pricing({
                   }`}
                 >
                   <span>Yearly</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-300 text-[10px] font-extrabold whitespace-nowrap">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap border ${
+                      billingCycle === 'yearly'
+                        ? 'bg-white/20 text-white border-white/30'
+                        : 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-300'
+                    }`}
+                  >
                     Save {displayCfg.yearlyDiscountPercent ?? 19}%{Number(displayCfg.yearlyFreeMonths) > 0 ? ` + ${displayCfg.yearlyFreeMonths} Mo Free` : ''}
                   </span>
                 </button>
@@ -327,7 +333,7 @@ export default function Pricing({
                 >
                   {/* Current Active Plan Top Pill */}
                   {isCurrentPlan ? (
-                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider flex items-center space-x-1 shadow-md shadow-emerald-500/30">
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider flex items-center space-x-1 shadow-md shadow-emerald-600/30 whitespace-nowrap">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>Current Tier</span>
                     </div>
