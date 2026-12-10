@@ -1,9 +1,10 @@
 import React from 'react';
-import { Bot, FileSpreadsheet, Lock, Sparkles, MessageSquare, ShieldAlert } from 'lucide-react';
+import { Bot, CalendarClock, FileSpreadsheet, Lock, Sparkles, MessageSquare, ShieldAlert } from 'lucide-react';
 import { DEFAULT_LANDING_CONFIG } from '../../lib/landingContent';
 
 const ICON_MAP = {
   bot: <Bot className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />,
+  calendar: <CalendarClock className="w-6 h-6 text-sky-600 dark:text-sky-400" />,
   lock: <Lock className="w-6 h-6 text-violet-600 dark:text-violet-400" />,
   sheet: <FileSpreadsheet className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />,
   shield: <ShieldAlert className="w-6 h-6 text-amber-600 dark:text-amber-400" />,
