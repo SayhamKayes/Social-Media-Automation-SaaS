@@ -414,7 +414,7 @@ export default function ApiIntegrations({
         <div>
           <h2 className="text-2xl font-bold text-white tracking-tight">Google Drive, Sheets &amp; AI API</h2>
           <p className="text-sm text-slate-400 mt-1">
-            Connect Google Drive once to auto-create your Content Sheet and Upcoming/Posted folders, and manage your optional Gemini AI Key (BYOK).
+            Connect Google Drive once to auto-create your Content Sheet and Upcoming/Posted folders, and manage your optional Gemini Key (BYOK).
           </p>
         </div>
 
@@ -740,7 +740,7 @@ export default function ApiIntegrations({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-2">
             <Bot className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-base font-bold text-white">Custom Google Gemini AI API Key</h3>
+            <h3 className="text-base font-bold text-white">Custom Gemini API Key</h3>
             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
               geminiApiKey.trim()
                 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
