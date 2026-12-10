@@ -136,7 +136,7 @@ export default function DashboardOverview({
           ? "Payment required to resume"
           : isSubscriptionExpired 
             ? "30-Day Period Expired" 
-            : "Gemini 2.5 Flash",
+            : "Gemini",
       icon: MessageSquare,
       color: isUserSuspended 
         ? "text-rose-400" 
@@ -525,7 +525,7 @@ export default function DashboardOverview({
               <div className="flex items-center space-x-2">
                 <Sparkles className="w-5 h-5 text-purple-400" />
                 <div>
-                  <h3 className="text-base font-bold text-white">Buy Gemini AI Token Top-Up Pack</h3>
+                  <h3 className="text-base font-bold text-white">Buy Gemini Token Top-Up Pack</h3>
                   <p className="text-[11px] text-slate-400">
                     Current Balance: <strong className="text-purple-300">{effectiveQuota.tokensRemaining.toLocaleString()}</strong> tokens remaining
                   </p>
