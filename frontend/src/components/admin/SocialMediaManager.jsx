@@ -829,7 +829,7 @@ export default function SocialMediaManager({
                 <strong>Permanent System User Token:</strong> In <strong>Meta Business Settings &gt; System Users</strong>, generate a permanent token with <code className="bg-slate-800 px-1 py-0.5 rounded text-emerald-300">whatsapp_business_messaging</code> and <code className="bg-slate-800 px-1 py-0.5 rounded text-emerald-300">whatsapp_business_management</code> permissions.
               </li>
               <li>
-                <strong>Automated AI Replies &amp; Order Capture:</strong> Incoming WhatsApp messages trigger your n8n Gemini AI Agent and log confirmed orders directly into your Orders &amp; Leads panel.
+                <strong>Automated AI Replies &amp; Order Capture:</strong> Incoming WhatsApp messages trigger your n8n Gemini Agent and log confirmed orders directly into your Orders &amp; Leads panel.
               </li>
             </ol>
           )}
