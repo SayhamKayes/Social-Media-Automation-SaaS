@@ -101,6 +101,53 @@ export const DEFAULT_LANDING_CONFIG = {
     title: 'Accepted Payment Methods in Bangladesh',
     subtitle: 'Seamlessly activate your subscription using any major Mobile Financial Service or debit and credit card in Bangladesh.'
   },
+  faq: {
+    visible: true,
+    navLabel: 'FAQ',
+    title: 'Frequently asked questions',
+    subtitle: 'Everything you need to know about SKzBOT platform capabilities, billing, and setup.',
+    items: [
+      {
+        question: 'Do AI replies and comment replies count toward my message limit?',
+        answer: 'Only automated bot replies sent to customers are counted toward your monthly message allowance. Incoming customer messages never deduct from your quota.'
+      },
+      {
+        question: 'Can I purchase additional messages if I reach my plan limit?',
+        answer: 'Yes! You can upgrade your package anytime or top up custom token and message limits directly from your SKzBOT dashboard.'
+      },
+      {
+        question: 'Does SKzBOT support the Bengali (Bangla) language?',
+        answer: 'Yes. SKzBOT AI understands and replies naturally in Bangla, Banglish, and English based on your customer’s conversation style.'
+      },
+      {
+        question: 'How do I connect my product inventory to SKzBOT?',
+        answer: 'Simply sign in with Google in your dashboard to auto-create your Products, FAQ, and Orders Google Sheet, or link an existing spreadsheet in one click.'
+      },
+      {
+        question: 'How is my customer data stored and protected?',
+        answer: 'All tenant credentials, connected pages, and customer orders are isolated with Supabase Row-Level Security (RLS) so only your account can access your business data.'
+      },
+      {
+        question: 'What payment methods are supported for SKzBOT subscriptions in Bangladesh?',
+        answer: 'We support bKash, Nagad, Rocket, and Visa/Mastercard/Net Banking via SSLCOMMERZ for instant subscription activation.'
+      }
+    ]
+  },
+  contactCta: {
+    visible: true,
+    headlinePrefix: 'Ready to Turn Conversational Traffic Into',
+    headlineHighlight: 'Round-the-Clock Revenue?',
+    subtitle: 'Set up your first automated sales flow in 15 minutes. No credit card required.',
+    primaryCtaLabel: 'Get Started Free',
+    secondaryCtaLabel: 'Schedule 1-on-1 Demo',
+    secondaryCtaUrl: 'https://wa.me/8801892019281',
+    highlights: [
+      'No credit card required',
+      'Instant 5-minute setup',
+      'Official Meta Graph API partner',
+      '24/7 dedicated support'
+    ]
+  },
   footer: {
     brandFirstWord: 'SKz',
     brandAccentWord: 'BOT',
@@ -670,6 +717,20 @@ export const mergeLandingConfig = (rawJsonOrObj) => {
     },
     pricing: { ...DEFAULT_LANDING_CONFIG.pricing, ...(parsed.pricing || {}) },
     paymentSection: { ...DEFAULT_LANDING_CONFIG.paymentSection, ...(parsed.paymentSection || {}) },
+    faq: {
+      ...DEFAULT_LANDING_CONFIG.faq,
+      ...(parsed.faq || {}),
+      items: Array.isArray(parsed.faq?.items)
+        ? parsed.faq.items
+        : DEFAULT_LANDING_CONFIG.faq.items
+    },
+    contactCta: {
+      ...DEFAULT_LANDING_CONFIG.contactCta,
+      ...(parsed.contactCta || {}),
+      highlights: Array.isArray(parsed.contactCta?.highlights)
+        ? parsed.contactCta.highlights
+        : DEFAULT_LANDING_CONFIG.contactCta.highlights
+    },
     footer: mergedFooter
   };
 };
