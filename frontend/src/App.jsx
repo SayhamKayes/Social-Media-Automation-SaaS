@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import Navbar from './components/landing/Navbar';
 import Hero from './components/landing/Hero';
 import Features from './components/landing/Features';
@@ -6,6 +7,8 @@ import HowItWorks from './components/landing/HowItWorks';
 import Pricing from './components/landing/Pricing';
 import WorkflowShowcase from './components/landing/WorkflowShowcase';
 import PaymentGatewaysSection from './components/landing/PaymentGatewaysSection';
+import FAQSection from './components/landing/FAQSection';
+import ContactCTASection from './components/landing/ContactCTASection';
 import Footer from './components/landing/Footer';
 import BackToTop from './components/landing/BackToTop';
 import AuthModal from './components/auth/AuthModal';
@@ -44,6 +47,80 @@ export default function App() {
   };
 
   const [currentView, setCurrentView] = useState(isDashboardPath() ? 'dashboard' : 'landing');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try {
+      const stored = localStorage.getItem('color-scheme');
+      if (stored === 'light' || stored === 'dark') return stored;
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta?.content === 'light' || meta?.content === 'dark') return meta.content;
+    } catch {
+      /* ignore */
+    }
+    return 'dark';
+  });
+
+  const applyThemeDom = (nextTheme) => {
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute('content', nextTheme);
+    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+    document.documentElement.setAttribute('data-theme', nextTheme);
+  };
+
+  useEffect(() => {
+    applyThemeDom(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === 'color-scheme' && (e.newValue === 'light' || e.newValue === 'dark')) {
+        setTheme(e.newValue);
+        applyThemeDom(e.newValue);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const handleToggleTheme = (event) => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    const commitUpdate = () => {
+      try {
+        localStorage.setItem('color-scheme', nextTheme);
+      } catch {
+        /* ignore */
+      }
+      flushSync(() => setTheme(nextTheme));
+      applyThemeDom(nextTheme);
+    };
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!document.startViewTransition || reducedMotion) {
+      commitUpdate();
+      return;
+    }
+
+    const rect = event?.currentTarget?.getBoundingClientRect?.();
+    const x = event?.clientX && event.clientX > 0
+      ? event.clientX
+      : rect
+        ? rect.left + rect.width / 2
+        : window.innerWidth - 48;
+    const y = event?.clientY && event.clientY > 0
+      ? event.clientY
+      : rect
+        ? rect.top + rect.height / 2
+        : 40;
+    const maxRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+    document.documentElement.style.setProperty('--vt-x', `${x}px`);
+    document.documentElement.style.setProperty('--vt-y', `${y}px`);
+    document.documentElement.style.setProperty('--vt-r', `${maxRadius}px`);
+
+    document.startViewTransition(commitUpdate);
+  };
   const [activeAdminTab, setActiveAdminTab] = useState('overview');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState('signup');
@@ -626,12 +703,16 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none">
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 flex flex-col font-sans select-none transition-colors duration-200">
       {currentView === 'landing' ? (
         <>
           <Navbar
             user={user}
             brand={landingConfig.brand}
+            showFaqNav={landingConfig.faq?.visible !== false && (landingConfig.faq?.items?.length ?? 0) > 0}
+            faqNavLabel={landingConfig.faq?.navLabel || 'FAQ'}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
             onOpenAuth={(mode) => handleOpenAuth(mode, 'free')}
             onGoToDashboard={() => navigateTo('dashboard')}
           />
@@ -670,35 +751,53 @@ export default function App() {
                 }
               }}
             />
-            <Features featuresConfig={landingConfig.features} />
             <WorkflowShowcase />
-            <HowItWorks howConfig={landingConfig.howItWorks} />
+            <Features featuresConfig={landingConfig.features} />
             <PaymentGatewaysSection
               paymentSectionConfig={landingConfig.paymentSection}
               paymentGateways={paymentGateways}
             />
+            <HowItWorks howConfig={landingConfig.howItWorks} />
+            <FAQSection faqConfig={landingConfig.faq} />
+            <ContactCTASection
+              contactConfig={landingConfig.contactCta}
+              onGetStarted={() => user ? navigateTo('dashboard') : handleOpenAuth('signup', 'free')}
+            />
           </main>
-          <Footer footerConfig={landingConfig.footer} />
+          <Footer
+            footerConfig={landingConfig.footer}
+            showFaqNav={landingConfig.faq?.visible !== false && (landingConfig.faq?.items?.length ?? 0) > 0}
+            theme={theme}
+          />
           <BackToTop />
         </>
       ) : (
         /* Fixed Client Dashboard Shell: Fixed Sidebar + Full Width Smooth Scrolling Right Panel */
-        <div className="h-screen flex flex-col bg-slate-950 overflow-hidden">
+        <div className="h-[100dvh] flex flex-col bg-slate-100 dark:bg-slate-950 overflow-hidden">
           <AdminNavbar
             user={user}
             userProfile={userProfile}
+            theme={theme}
+            onToggleTheme={handleToggleTheme}
+            isMobileSidebarOpen={mobileSidebarOpen}
+            onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
             onLogout={handleLogout}
-            onGoToLanding={() => navigateTo('landing')}
+            onGoToLanding={() => {
+              setMobileSidebarOpen(false);
+              navigateTo('landing');
+            }}
           />
-          <div className="flex flex-1 overflow-hidden">
+          <div className="flex flex-1 overflow-hidden relative">
             <Sidebar
               activeTab={activeAdminTab}
               setActiveTab={setActiveAdminTab}
               ordersCount={orders.length}
               allowedMenus={resolveUserPermissions(userProfile?.plan_tier, rawUserPermissions).menus}
               userProfile={userProfile}
+              isMobileOpen={mobileSidebarOpen}
+              onCloseMobile={() => setMobileSidebarOpen(false)}
             />
-            <main className="flex-1 h-full overflow-y-auto p-6 md:p-8 bg-gradient-to-b from-slate-950 via-slate-900/50 to-slate-950">
+            <main className="flex-1 h-full overflow-y-auto p-4 sm:p-6 md:p-8 bg-slate-50 dark:bg-slate-950">
               <div className="w-full max-w-7xl mx-auto space-y-6">
                 {!isLiveConfigLoaded ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 py-4">
