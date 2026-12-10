@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   CalendarClock,
@@ -316,36 +316,36 @@ const WORKFLOW_DEFS = {
 
 const ACCENT_MAP = {
   amber: {
-    icon: 'text-amber-400',
-    activeBox: 'border-amber-400 bg-[#1a202c] shadow-[0_0_24px_rgba(251,191,36,0.28)] ring-4 ring-amber-400/20',
+    icon: 'text-amber-600 dark:text-amber-400',
+    activeBox: 'border-amber-500 dark:border-amber-400 bg-amber-50 dark:bg-[#1a202c] shadow-[0_0_24px_rgba(251,191,36,0.28)] ring-4 ring-amber-400/25 dark:ring-amber-400/20',
   },
   emerald: {
-    icon: 'text-emerald-400',
-    activeBox: 'border-emerald-400 bg-[#132224] shadow-[0_0_24px_rgba(52,211,153,0.28)] ring-4 ring-emerald-400/20',
+    icon: 'text-emerald-600 dark:text-emerald-400',
+    activeBox: 'border-emerald-500 dark:border-emerald-400 bg-emerald-50 dark:bg-[#132224] shadow-[0_0_24px_rgba(52,211,153,0.28)] ring-4 ring-emerald-400/25 dark:ring-emerald-400/20',
   },
   violet: {
-    icon: 'text-violet-400',
-    activeBox: 'border-violet-400 bg-[#1b192e] shadow-[0_0_28px_rgba(167,139,250,0.3)] ring-4 ring-violet-400/20',
+    icon: 'text-violet-600 dark:text-violet-400',
+    activeBox: 'border-violet-500 dark:border-violet-400 bg-violet-50 dark:bg-[#1b192e] shadow-[0_0_28px_rgba(167,139,250,0.3)] ring-4 ring-violet-400/25 dark:ring-violet-400/20',
   },
   sky: {
-    icon: 'text-sky-400',
-    activeBox: 'border-sky-400 bg-[#14202e] shadow-[0_0_24px_rgba(56,189,248,0.28)] ring-4 ring-sky-400/20',
+    icon: 'text-sky-600 dark:text-sky-400',
+    activeBox: 'border-sky-500 dark:border-sky-400 bg-sky-50 dark:bg-[#14202e] shadow-[0_0_24px_rgba(56,189,248,0.28)] ring-4 ring-sky-400/25 dark:ring-sky-400/20',
   },
   indigo: {
-    icon: 'text-indigo-400',
-    activeBox: 'border-indigo-400 bg-[#171b2e] shadow-[0_0_24px_rgba(129,140,248,0.28)] ring-4 ring-indigo-400/20',
+    icon: 'text-indigo-600 dark:text-indigo-400',
+    activeBox: 'border-indigo-500 dark:border-indigo-400 bg-indigo-50 dark:bg-[#171b2e] shadow-[0_0_24px_rgba(129,140,248,0.28)] ring-4 ring-indigo-400/25 dark:ring-indigo-400/20',
   },
   blue: {
-    icon: 'text-blue-400',
-    activeBox: 'border-blue-400 bg-[#151e30] shadow-[0_0_24px_rgba(96,165,250,0.28)] ring-4 ring-blue-400/20',
+    icon: 'text-blue-600 dark:text-blue-400',
+    activeBox: 'border-blue-500 dark:border-blue-400 bg-blue-50 dark:bg-[#151e30] shadow-[0_0_24px_rgba(96,165,250,0.28)] ring-4 ring-blue-400/25 dark:ring-blue-400/20',
   },
   pink: {
-    icon: 'text-pink-400',
-    activeBox: 'border-pink-400 bg-[#261626] shadow-[0_0_24px_rgba(244,114,182,0.28)] ring-4 ring-pink-400/20',
+    icon: 'text-pink-600 dark:text-pink-400',
+    activeBox: 'border-pink-500 dark:border-pink-400 bg-pink-50 dark:bg-[#261626] shadow-[0_0_24px_rgba(244,114,182,0.28)] ring-4 ring-pink-400/25 dark:ring-pink-400/20',
   },
   teal: {
-    icon: 'text-teal-400',
-    activeBox: 'border-teal-400 bg-[#122327] shadow-[0_0_24px_rgba(45,212,191,0.28)] ring-4 ring-teal-400/20',
+    icon: 'text-teal-600 dark:text-teal-400',
+    activeBox: 'border-teal-500 dark:border-teal-400 bg-teal-50 dark:bg-[#122327] shadow-[0_0_24px_rgba(45,212,191,0.28)] ring-4 ring-teal-400/25 dark:ring-teal-400/20',
   },
 };
 
@@ -386,6 +386,26 @@ export function WorkflowShowcase() {
   const [activeStage, setActiveStage] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const canvasViewportRef = useRef(null);
+  const [canvasViewportWidth, setCanvasViewportWidth] = useState(CANVAS_W);
+
+  useLayoutEffect(() => {
+    const el = canvasViewportRef.current;
+    if (!el) return undefined;
+
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w > 0) setCanvasViewportWidth(w);
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const canvasScale = Math.min(1, canvasViewportWidth / CANVAS_W);
+  const scaledHeight = Math.ceil(CANVAS_H * canvasScale);
 
   const flow = WORKFLOW_DEFS[activeTab];
 
@@ -399,11 +419,12 @@ export function WorkflowShowcase() {
 
   useEffect(() => {
     if (!isPlaying) return undefined;
-    const timer = setInterval(() => {
-      setActiveStage((prev) => (prev + 1) % 5);
-    }, 1850);
-    return () => clearInterval(timer);
-  }, [isPlaying, activeTab]);
+    const delay = activeStage >= 5 ? 2100 : activeStage === 4 ? 1400 : 1700;
+    const timer = setTimeout(() => {
+      setActiveStage((prev) => (prev >= 5 ? 0 : prev + 1));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [isPlaying, activeTab, activeStage]);
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);
@@ -428,34 +449,31 @@ export function WorkflowShowcase() {
     if (selectedNodeId && nodeMap[selectedNodeId]) {
       return nodeMap[selectedNodeId];
     }
-    return flow.nodes.find((n) => n.stage === activeStage) || flow.nodes[0];
+    const lookupStage = Math.min(activeStage, 4);
+    return flow.nodes.find((n) => n.stage === lookupStage) || flow.nodes[0];
   }, [flow, nodeMap, selectedNodeId, activeStage]);
 
   return (
     <section
       id="workflow-presentation"
-      className="py-20 bg-[#060911] border-t border-white/5 relative overflow-hidden"
+      className="py-14 sm:py-20 bg-white dark:bg-[#060911] border-t border-slate-200 dark:border-white/5 relative overflow-hidden"
     >
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[780px] h-[340px] bg-violet-600/10 blur-[140px] rounded-full pointer-events-none" />
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[360px] sm:w-[780px] h-[240px] sm:h-[340px] bg-violet-500/5 dark:bg-violet-600/10 blur-[140px] rounded-full pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         {/* Section Heading */}
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/10 border border-violet-500/25 text-violet-300 text-xs font-semibold mb-4">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            Live Automation Architecture
-          </div>
-          <h2 className="text-3xl md:text-4xl font-bold text-white tracking-tight">
-            See How Your Workflows Run in Real Time
+        <div className="text-center max-w-3xl mx-auto mb-8 sm:mb-10">
+          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
+            See How Our Workflow Runs
           </h2>
-          <p className="text-slate-400 mt-3 text-base">
-            Switch between your AI Chatbot and Auto-Posting pipelines below, or click any workflow node to inspect each step.
+          <p className="text-slate-600 dark:text-slate-400 mt-3 text-sm sm:text-base">
+            Switch between our AI Chatbot and Auto-Posting pipelines below, or click any workflow node to inspect each step.
           </p>
         </div>
 
         {/* Workflow Switcher + Playback Controls */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-5">
-          <div className="inline-flex p-1.5 rounded-2xl bg-[#0e1422] border border-white/10 shadow-lg">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 mb-5">
+          <div className="inline-flex flex-wrap justify-center p-1.5 rounded-2xl bg-slate-100 dark:bg-[#0e1422] border border-slate-200 dark:border-white/10 shadow-sm dark:shadow-lg w-full sm:w-auto">
             {Object.values(WORKFLOW_DEFS).map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -463,11 +481,10 @@ export function WorkflowShowcase() {
                   key={tab.id}
                   type="button"
                   onClick={() => handleTabChange(tab.id)}
-                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
-                    active
+                  className={`flex-1 sm:flex-none px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${active
                       ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/25'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                      : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                    }`}
                 >
                   {tab.tabLabel}
                 </button>
@@ -475,54 +492,60 @@ export function WorkflowShowcase() {
             })}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-center sm:justify-end">
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0e1422] hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 dark:bg-[#0e1422] dark:hover:bg-white/10 dark:border-white/10 text-xs font-semibold dark:text-slate-200 transition"
             >
-              {isPlaying ? <Pause className="w-3.5 h-3.5 text-amber-400" /> : <Play className="w-3.5 h-3.5 text-emerald-400" />}
+              {isPlaying ? <Pause className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" /> : <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
               {isPlaying ? 'Pause' : 'Play'}
             </button>
             <button
               type="button"
               onClick={handleReplay}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0e1422] hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-slate-700 dark:bg-[#0e1422] dark:hover:bg-white/10 dark:border-white/10 text-xs font-semibold dark:text-slate-200 transition"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-violet-400" />
+              <RotateCcw className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
               Replay
             </button>
           </div>
         </div>
 
         {/* n8n Style Canvas Card */}
-        <div className="rounded-3xl bg-[#0a0f1a] border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.6)] overflow-hidden">
+        <div className="rounded-2xl sm:rounded-3xl bg-slate-50 dark:bg-[#0a0f1a] border border-slate-200/80 dark:border-white/10 shadow-[0_6px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_24px_80px_rgba(0,0,0,0.6)] overflow-hidden">
           {/* Canvas Top Bar */}
-          <div className="px-5 py-3.5 bg-[#0f1523] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Active
-              </span>
-              <span className="text-sm font-semibold text-white">{flow.flowTitle}</span>
-            </div>
-            <div className="text-xs text-slate-400 font-medium">
-              {flow.flowSubtitle} • Step {activeStage + 1} of 5
-            </div>
+          <div className="px-4 sm:px-5 py-3 sm:py-3.5 bg-white dark:bg-[#0f1523] border-b border-slate-200 dark:border-white/10 flex items-center">
+            <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">{flow.flowTitle}</span>
           </div>
 
-          {/* Dotted n8n Workspace (Exact 960x380 1:1 Coordinate Plane) */}
+          {/* Dotted n8n Workspace (Proportional Scale-to-Fit across Desktop & Mobile without horizontal scrolling) */}
           <div
-            className="overflow-x-auto"
+            ref={canvasViewportRef}
+            role="region"
+            aria-label={`${flow.flowTitle} interactive workflow canvas`}
+            className="w-full overflow-hidden"
             style={{
-              backgroundImage: 'radial-gradient(rgba(148,163,184,0.16) 1px, transparent 1px)',
-              backgroundSize: '20px 20px',
+              backgroundImage: 'radial-gradient(rgba(100,116,139,0.22) 1px, transparent 1px)',
+              backgroundSize: `${Math.max(8, Math.round(20 * canvasScale))}px ${Math.max(8, Math.round(20 * canvasScale))}px`,
             }}
           >
             <div
-              className="relative mx-auto shrink-0"
-              style={{ width: `${CANVAS_W}px`, height: `${CANVAS_H}px` }}
+              className="relative mx-auto overflow-hidden"
+              style={{
+                width: `${Math.round(CANVAS_W * canvasScale)}px`,
+                height: `${scaledHeight}px`,
+              }}
             >
+              <div
+                className="relative"
+                style={{
+                  width: `${CANVAS_W}px`,
+                  height: `${CANVAS_H}px`,
+                  transform: `scale(${canvasScale})`,
+                  transformOrigin: 'top left',
+                }}
+              >
               {/* Exact 1:1 Pixel-Aligned SVG Wires */}
               <svg
                 width={CANVAS_W}
@@ -548,12 +571,12 @@ export function WorkflowShowcase() {
                       ? '#c084fc'
                       : '#a78bfa'
                     : isPassed
-                    ? isSub
-                      ? 'rgba(167,139,250,0.65)'
-                      : '#34d399'
-                    : isSub
-                    ? 'rgba(148,163,184,0.32)'
-                    : 'rgba(148,163,184,0.34)';
+                      ? isSub
+                        ? 'rgba(167,139,250,0.65)'
+                        : '#34d399'
+                      : isSub
+                        ? 'rgba(148,163,184,0.32)'
+                        : 'rgba(148,163,184,0.34)';
 
                   return (
                     <g key={edge.id}>
@@ -594,29 +617,26 @@ export function WorkflowShowcase() {
                           width: `${AGENT_W}px`,
                           height: `${AGENT_H}px`,
                         }}
-                        className={`group absolute rounded-2xl border-2 px-3.5 flex items-center gap-3 text-left transition-all duration-300 focus:outline-none cursor-pointer ${
-                          isActive
+                        className={`group absolute rounded-2xl border-2 px-3.5 flex items-center gap-3 text-left transition-all duration-300 focus:outline-none cursor-pointer ${isActive
                             ? accent.activeBox
                             : isDone
-                            ? 'bg-[#141c29] border-emerald-500/70 shadow-[0_0_18px_rgba(16,185,129,0.2)]'
-                            : 'bg-[#171d2b] border-slate-600/80 hover:border-slate-400'
-                        }`}
+                              ? 'bg-emerald-50/90 border-emerald-500/70 dark:bg-[#141c29] shadow-[0_0_18px_rgba(16,185,129,0.2)]'
+                              : 'bg-white border-slate-300 hover:border-slate-400 shadow-sm dark:bg-[#171d2b] dark:border-slate-600/80 dark:hover:border-slate-400'
+                          }`}
                       >
                         {/* Left Input Port */}
                         <span
-                          className={`absolute -left-[6px] top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm border ${
-                            isActive || isDone ? 'bg-emerald-400 border-emerald-100' : 'bg-slate-600 border-slate-400'
-                          }`}
+                          className={`absolute -left-[6px] top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm border ${isActive || isDone ? 'bg-emerald-500 dark:bg-emerald-400 border-emerald-200 dark:border-emerald-100' : 'bg-slate-400 dark:bg-slate-600 border-slate-300 dark:border-slate-400'
+                            }`}
                         />
                         {/* Right Output Port */}
                         <span
-                          className={`absolute -right-[6px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${
-                            isActive
-                              ? 'bg-violet-400 border-white shadow-[0_0_8px_rgba(167,139,250,0.9)]'
+                          className={`absolute -right-[6px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${isActive
+                              ? 'bg-violet-500 dark:bg-violet-400 border-white shadow-[0_0_8px_rgba(167,139,250,0.9)]'
                               : isDone
-                              ? 'bg-emerald-400 border-emerald-100'
-                              : 'bg-slate-600 border-slate-400'
-                          }`}
+                                ? 'bg-emerald-500 dark:bg-emerald-400 border-emerald-200 dark:border-emerald-100'
+                                : 'bg-slate-400 dark:bg-slate-600 border-slate-300 dark:border-slate-400'
+                            }`}
                         />
 
                         {/* Bottom Diamond Sub-Ports matching n8n LangChain Agent */}
@@ -624,13 +644,12 @@ export function WorkflowShowcase() {
                           <span
                             key={offset}
                             style={{ left: `${AGENT_W / 2 + offset - 4}px` }}
-                            className={`absolute -bottom-[5px] w-2 h-2 rotate-45 border ${
-                              isActive
-                                ? 'bg-violet-400 border-white'
+                            className={`absolute -bottom-[5px] w-2 h-2 rotate-45 border ${isActive
+                                ? 'bg-violet-500 dark:bg-violet-400 border-white'
                                 : isDone
-                                ? 'bg-violet-400/80 border-violet-200'
-                                : 'bg-slate-700 border-slate-400'
-                            }`}
+                                  ? 'bg-violet-400/80 border-violet-200'
+                                  : 'bg-slate-400 dark:bg-slate-700 border-slate-300 dark:border-slate-400'
+                              }`}
                           >
                             {node.subPorts?.[idx] && (
                               <span className="sr-only">{node.subPorts[idx]}</span>
@@ -639,24 +658,24 @@ export function WorkflowShowcase() {
                         ))}
 
                         <div className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-400/30 flex items-center justify-center shrink-0">
-                          <Icon className={`w-5 h-5 ${isActive || isDone ? accent.icon : 'text-slate-300'}`} />
+                          <Icon className={`w-5 h-5 ${isActive || isDone ? accent.icon : 'text-slate-600 dark:text-slate-300'}`} />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[12.5px] font-bold text-white leading-tight truncate">
+                          <div className="text-[12.5px] font-bold text-slate-900 dark:text-white leading-tight truncate">
                             {node.title}
                           </div>
-                          <div className="text-[10.5px] text-slate-400 leading-tight mt-0.5 truncate">
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5 truncate">
                             {node.subtitle}
                           </div>
                         </div>
 
                         {isDone && (
-                          <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-emerald-500 border-2 border-[#0a0f1a] flex items-center justify-center shadow">
+                          <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-[#0a0f1a] flex items-center justify-center shadow">
                             <Check className="w-3 h-3 text-white stroke-[3]" />
                           </span>
                         )}
                         {isActive && (
-                          <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-violet-500 border-2 border-[#0a0f1a] flex items-center justify-center shadow">
+                          <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-violet-500 border-2 border-white dark:border-[#0a0f1a] flex items-center justify-center shadow">
                             <span className="w-2 h-2 rounded-full bg-white animate-ping" />
                           </span>
                         )}
@@ -677,21 +696,19 @@ export function WorkflowShowcase() {
                           width: `${SUB_R * 2}px`,
                           height: `${SUB_R * 2}px`,
                         }}
-                        className={`group absolute rounded-full border-2 flex items-center justify-center transition-all duration-300 focus:outline-none cursor-pointer ${
-                          isActive
+                        className={`group absolute rounded-full border-2 flex items-center justify-center transition-all duration-300 focus:outline-none cursor-pointer ${isActive
                             ? accent.activeBox
                             : isDone
-                            ? 'bg-[#141c29] border-violet-400/70 shadow-[0_0_14px_rgba(167,139,250,0.2)]'
-                            : 'bg-[#151b28] border-slate-600/80 hover:border-slate-400'
-                        }`}
+                              ? 'bg-violet-50/90 border-violet-400/70 dark:bg-[#141c29] shadow-[0_0_14px_rgba(167,139,250,0.2)]'
+                              : 'bg-white border-slate-300 hover:border-slate-400 shadow-sm dark:bg-[#151b28] dark:border-slate-600/80 dark:hover:border-slate-400'
+                          }`}
                       >
                         {/* Top Sub-Node Input Port */}
                         <span
-                          className={`absolute -top-[5px] left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 border ${
-                            isActive || isDone ? 'bg-violet-400 border-white' : 'bg-slate-600 border-slate-400'
-                          }`}
+                          className={`absolute -top-[5px] left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 border ${isActive || isDone ? 'bg-violet-500 dark:bg-violet-400 border-white' : 'bg-slate-400 dark:bg-slate-600 border-slate-300 dark:border-slate-400'
+                            }`}
                         />
-                        <Icon className={`w-5 h-5 transition-transform group-hover:scale-110 ${isActive || isDone ? accent.icon : 'text-slate-300'}`} />
+                        <Icon className={`w-5 h-5 transition-transform group-hover:scale-110 ${isActive || isDone ? accent.icon : 'text-slate-600 dark:text-slate-300'}`} />
                       </button>
 
                       <div
@@ -703,10 +720,10 @@ export function WorkflowShowcase() {
                         }}
                         className="absolute text-center cursor-pointer select-none"
                       >
-                        <div className={`text-[11px] font-semibold leading-tight ${isActive || isDone ? 'text-white' : 'text-slate-300'}`}>
+                        <div className={`text-[11px] font-semibold leading-tight ${isActive || isDone ? 'text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
                           {node.title}
                         </div>
-                        <div className="text-[9.5px] text-slate-400 leading-tight mt-0.5">
+                        <div className="text-[9.5px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
                           {node.subtitle}
                         </div>
                       </div>
@@ -729,46 +746,42 @@ export function WorkflowShowcase() {
                         width: `${tileSize}px`,
                         height: `${tileSize}px`,
                       }}
-                      className={`group absolute ${tileShape} border-2 flex items-center justify-center transition-all duration-300 focus:outline-none cursor-pointer ${
-                        isActive
+                      className={`group absolute ${tileShape} border-2 flex items-center justify-center transition-all duration-300 focus:outline-none cursor-pointer ${isActive
                           ? `${accent.activeBox} scale-105`
                           : isDone
-                          ? 'bg-[#141c29] border-emerald-500/70 shadow-[0_0_16px_rgba(16,185,129,0.18)]'
-                          : 'bg-[#161c28] border-slate-600/80 hover:border-slate-400'
-                      }`}
+                            ? 'bg-emerald-50/90 border-emerald-500/70 dark:bg-[#141c29] shadow-[0_0_16px_rgba(16,185,129,0.18)]'
+                            : 'bg-white border-slate-300 hover:border-slate-400 shadow-sm dark:bg-[#161c28] dark:border-slate-600/80 dark:hover:border-slate-400'
+                        }`}
                     >
                       {!isTrigger && (
                         <span
-                          className={`absolute -left-[6px] top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm border ${
-                            isActive || isDone ? 'bg-emerald-400 border-emerald-100' : 'bg-slate-600 border-slate-400'
-                          }`}
+                          className={`absolute -left-[6px] top-1/2 -translate-y-1/2 w-2.5 h-3.5 rounded-sm border ${isActive || isDone ? 'bg-emerald-500 dark:bg-emerald-400 border-emerald-200 dark:border-emerald-100' : 'bg-slate-400 dark:bg-slate-600 border-slate-300 dark:border-slate-400'
+                            }`}
                         />
                       )}
 
                       <span
-                        className={`absolute -right-[6px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${
-                          isActive
-                            ? 'bg-violet-400 border-white shadow-[0_0_8px_rgba(167,139,250,0.9)]'
+                        className={`absolute -right-[6px] top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full border ${isActive
+                            ? 'bg-violet-500 dark:bg-violet-400 border-white shadow-[0_0_8px_rgba(167,139,250,0.9)]'
                             : isDone
-                            ? 'bg-emerald-400 border-emerald-100'
-                            : 'bg-slate-600 border-slate-400'
-                        }`}
+                              ? 'bg-emerald-500 dark:bg-emerald-400 border-emerald-200 dark:border-emerald-100'
+                              : 'bg-slate-400 dark:bg-slate-600 border-slate-300 dark:border-slate-400'
+                          }`}
                       />
 
                       <Icon
-                        className={`w-7 h-7 transition-transform duration-300 group-hover:scale-110 ${
-                          isActive || isDone ? accent.icon : 'text-slate-300'
-                        }`}
+                        className={`w-7 h-7 transition-transform duration-300 group-hover:scale-110 ${isActive || isDone ? accent.icon : 'text-slate-600 dark:text-slate-300'
+                          }`}
                       />
 
                       {isDone && (
-                        <span className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-500 border-2 border-[#0a0f1a] flex items-center justify-center shadow">
+                        <span className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-[#0a0f1a] flex items-center justify-center shadow">
                           <Check className="w-3 h-3 text-white stroke-[3]" />
                         </span>
                       )}
 
                       {isActive && (
-                        <span className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-violet-500 border-2 border-[#0a0f1a] flex items-center justify-center shadow">
+                        <span className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-violet-500 border-2 border-white dark:border-[#0a0f1a] flex items-center justify-center shadow">
                           <span className="w-2 h-2 rounded-full bg-white animate-ping" />
                         </span>
                       )}
@@ -784,52 +797,28 @@ export function WorkflowShowcase() {
                       className="absolute text-center cursor-pointer select-none"
                     >
                       <div
-                        className={`text-[11.5px] font-semibold leading-tight transition-colors ${
-                          isActive ? 'text-white' : isDone ? 'text-slate-100' : 'text-slate-300'
-                        }`}
+                        className={`text-[11.5px] font-semibold leading-tight transition-colors ${isActive ? 'text-slate-900 dark:text-white' : isDone ? 'text-slate-800 dark:text-slate-100' : 'text-slate-700 dark:text-slate-300'
+                          }`}
                       >
                         {node.title}
                       </div>
-                      <div className="text-[10px] text-slate-400 leading-tight mt-0.5">
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
                         {node.subtitle}
                       </div>
                     </div>
                   </React.Fragment>
                 );
               })}
+              </div>
             </div>
           </div>
 
           {/* Bottom Step Summary Bar */}
-          <div className="px-5 py-3.5 bg-[#0f1523] border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-300">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/30 text-violet-300 text-xs font-semibold shrink-0">
-                {inspectedNode.title}
-              </span>
-              <span>{inspectedNode.summary}</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {[0, 1, 2, 3, 4].map((step) => (
-                <button
-                  key={step}
-                  type="button"
-                  aria-label={`Jump to step ${step + 1}`}
-                  onClick={() => {
-                    setSelectedNodeId(null);
-                    setActiveStage(step);
-                    setIsPlaying(false);
-                  }}
-                  className={`h-2 rounded-full transition-all ${
-                    activeStage === step
-                      ? 'w-7 bg-violet-400'
-                      : activeStage > step
-                      ? 'w-2.5 bg-emerald-400'
-                      : 'w-2.5 bg-slate-700 hover:bg-slate-600'
-                  }`}
-                />
-              ))}
-            </div>
+          <div className="px-5 py-3.5 bg-white dark:bg-[#0f1523] border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center gap-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-500/15 dark:border-violet-500/30 dark:text-violet-300 text-xs font-semibold shrink-0">
+              {inspectedNode.title}
+            </span>
+            <span>{inspectedNode.summary}</span>
           </div>
         </div>
       </div>
