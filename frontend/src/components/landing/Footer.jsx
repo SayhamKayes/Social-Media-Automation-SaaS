@@ -70,8 +70,9 @@ const FOOTER_BEAM_CSS =
   '.skz-bwf-foot{position:absolute;left:0;right:0;bottom:0;height:34%;z-index:2;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(var(--bwf-bg-rgb),.58) 55%,var(--bwf-bg))}' +
   '@media (prefers-reduced-motion:reduce){.skz-bwf .skz-bwf-lw,.skz-bwf .skz-bwf-l{transition:none!important;animation:none!important}.skz-bwf[data-in=\'false\'] .skz-bwf-lw{translate:none}}';
 
-export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer }) {
+export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer, showFaqNav = true, theme = 'dark' }) {
   const f = { ...DEFAULT_LANDING_CONFIG.footer, ...(footerConfig || {}) };
+  const isLight = theme === 'light';
   const word = `${f.brandFirstWord || 'SKz'}${f.brandAccentWord || 'BOT'}`.trim() || 'SKzBOT';
   const letters = useMemo(() => Array.from(word), [word]);
 
@@ -247,17 +248,17 @@ export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer })
     el.classList.add('is-hop');
   };
 
-  const bg = '#030712';
-  const accent = '#6366f1';
-  const lit = '#818cf8';
+  const bg = isLight ? '#f8fafc' : '#030712';
+  const accent = isLight ? '#4f46e5' : '#6366f1';
+  const lit = isLight ? '#6366f1' : '#818cf8';
   const rootStyle = {
     '--bwf-bg': bg,
-    '--bwf-bg-rgb': hexToRgb(bg, '3, 7, 18'),
-    '--bwf-ink': '#f1f5f9',
+    '--bwf-bg-rgb': hexToRgb(bg, isLight ? '248, 250, 252' : '3, 7, 18'),
+    '--bwf-ink': isLight ? '#0f172a' : '#f1f5f9',
     '--bwf-acc': hexToRgb(accent, '99, 102, 241'),
     '--bwf-lit': hexToRgb(lit, '129, 140, 248'),
-    '--bwf-wt': '#4338ca',
-    '--bwf-wf': '#0c0a2a',
+    '--bwf-wt': isLight ? '#818cf8' : '#4338ca',
+    '--bwf-wf': isLight ? '#e0e7ff' : '#0c0a2a',
     '--bwf-ww': String(wordWeight),
     '--bwf-ang': '118deg',
     '--bwf-b': '58%',
@@ -271,7 +272,7 @@ export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer })
   return (
     <footer
       ref={rootRef}
-      className="skz-bwf pt-10 text-slate-400 text-sm"
+      className="skz-bwf pt-10 text-slate-600 dark:text-slate-400 text-sm"
       style={rootStyle}
       data-in={seen || reduced ? 'true' : 'false'}
       onPointerMove={onPointer}
@@ -294,24 +295,27 @@ export default function Footer({ footerConfig = DEFAULT_LANDING_CONFIG.footer })
           <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-600 to-violet-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
             <Bot className="w-5 h-5 text-white" />
           </div>
-          <span className="text-base font-bold text-white tracking-tight">
+          <span className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
             {f.brandFirstWord}
             {f.brandAccentWord && f.brandAccentWord !== 'BOT' ? ' ' : ''}
-            <span className="text-indigo-400">{f.brandAccentWord}</span>
+            <span className="text-indigo-600 dark:text-indigo-400">{f.brandAccentWord}</span>
           </span>
         </div>
 
-        <p className="text-xs sm:text-sm text-slate-400 text-center">
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 text-center">
           &copy; {new Date().getFullYear()} {f.copyrightText}{' '}
-          <a href={f.developerUrl} target="_blank" rel="noopener noreferrer" className="text-slate-200 hover:text-indigo-400 transition">
+          <a href={f.developerUrl} target="_blank" rel="noopener noreferrer" className="text-slate-900 hover:text-indigo-600 dark:text-slate-200 dark:hover:text-indigo-400 font-medium transition">
             {f.developerName}
           </a>.
         </p>
 
-        <div className="flex flex-wrap items-center justify-center gap-5 text-xs sm:text-sm text-slate-300">
-          <a href="#pricing" className="hover:text-white transition">Pricing</a>
-          <a href="#features" className="hover:text-white transition">Features</a>
-          <a href="#how-it-works" className="hover:text-white transition">How it Works</a>
+        <div className="flex flex-wrap items-center justify-center gap-5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+          <a href="#pricing" className="hover:text-slate-950 dark:hover:text-white transition">Pricing</a>
+          <a href="#features" className="hover:text-slate-950 dark:hover:text-white transition">Features</a>
+          <a href="#how-it-works" className="hover:text-slate-950 dark:hover:text-white transition">How it Works</a>
+          {showFaqNav && (
+            <a href="#faq" className="hover:text-slate-950 dark:hover:text-white transition">FAQ</a>
+          )}
         </div>
       </div>
 
