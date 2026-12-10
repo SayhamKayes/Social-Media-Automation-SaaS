@@ -380,7 +380,7 @@ export default function TestChatSimulator({
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           {availablePages.length > 0 && (
             <select
               value={activePage?.page_id || ''}
@@ -389,7 +389,7 @@ export default function TestChatSimulator({
                 const chosen = availablePages.find(p => p.page_id === e.target.value);
                 handleReset(chosen?.page_name || 'SKzBOT Sales Desk');
               }}
-              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-semibold focus:outline-none focus:border-indigo-500"
+              className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-semibold focus:outline-none focus:border-indigo-500 max-w-[200px] sm:max-w-xs truncate"
             >
               {availablePages.map((p) => (
                 <option key={p.page_id} value={p.page_id}>
@@ -434,7 +434,7 @@ export default function TestChatSimulator({
         </div>
       )}
 
-      <div className="max-w-2xl mx-auto rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-2xl flex flex-col h-[560px]">
+      <div className="max-w-2xl mx-auto rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-2xl flex flex-col h-[470px] sm:h-[560px]">
         {/* Messenger Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 bg-slate-950 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
