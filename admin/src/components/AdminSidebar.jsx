@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { 
   LayoutDashboard, 
   Users, 
@@ -12,10 +12,18 @@ import {
   CreditCard,
   FileCheck2,
   Bot,
-  Globe
+  Globe,
+  X
 } from 'lucide-react';
 
-export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, pendingPaymentsCount = 0 }) {
+export default function AdminSidebar({
+  activeTab,
+  onSelectTab,
+  unreadTabs = {},
+  pendingPaymentsCount = 0,
+  isMobileOpen = false,
+  onCloseMobile
+}) {
   const menuItems = [
     { id: 'overview', name: 'Overview', icon: LayoutDashboard },
     { id: 'users', name: 'User Management', icon: Users },
@@ -31,8 +39,42 @@ export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, 
     { id: 'packages', name: 'Subscription Tiers', icon: Package },
   ];
 
-  return (
-    <aside className="w-64 border-r border-purple-900/30 bg-slate-950 p-4 shrink-0 flex flex-col justify-between hidden md:flex h-full select-none">
+  useEffect(() => {
+    if (!isMobileOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && onCloseMobile) onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileOpen, onCloseMobile]);
+
+  const handleSelectItem = (tabId) => {
+    onSelectTab(tabId);
+    if (onCloseMobile) onCloseMobile();
+  };
+
+  const renderAside = (isDrawer = false) => (
+    <aside
+      className={`${
+        isDrawer ? 'w-72 max-w-[82vw] shadow-2xl' : 'w-64'
+      } border-r border-purple-900/30 bg-slate-950 p-4 shrink-0 flex flex-col justify-between h-full select-none`}
+    >
+      {isDrawer && (
+        <div className="pb-3 mb-2 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-purple-300">
+            Admin Console Menu
+          </span>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close admin menu"
+            className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto space-y-4 pr-1">
         <div>
           <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-purple-400/80 mb-2">
@@ -47,7 +89,7 @@ export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, 
               return (
                 <button
                   key={item.id}
-                  onClick={() => onSelectTab(item.id)}
+                  onClick={() => handleSelectItem(item.id)}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
                     isActive
                       ? 'bg-purple-600/20 text-purple-200 border border-purple-500/30 shadow-lg shadow-purple-500/10'
@@ -86,5 +128,30 @@ export default function AdminSidebar({ activeTab, onSelectTab, unreadTabs = {}, 
         </div>
       </div>
     </aside>
+  );
+
+  return (
+    <>
+      <div className="hidden md:flex h-full shrink-0">
+        {renderAside(false)}
+      </div>
+
+      {isMobileOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Master Admin Navigation"
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
+            onClick={onCloseMobile}
+          />
+          <div className="relative z-10 h-full">
+            {renderAside(true)}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
