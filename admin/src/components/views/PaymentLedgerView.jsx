@@ -162,8 +162,8 @@ export default function PaymentLedgerView({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2.5">
-            <h2 className="text-2xl font-black text-white tracking-tight">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Package Payments &amp; TrxID Verification Ledger
             </h2>
             {pendingCount > 0 && (
@@ -180,7 +180,7 @@ export default function PaymentLedgerView({
         <button
           type="button"
           onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/30 shrink-0"
+          className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/30 shrink-0 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>Log Manual Payment</span>
@@ -269,10 +269,10 @@ export default function PaymentLedgerView({
 
       {/* Transactions Verification Table */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Payment ledger table" className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold whitespace-nowrap">
                 <th className="py-3.5 px-4">Order ID &amp; Package</th>
                 <th className="py-3.5 px-4">Subscriber / Tenant</th>
                 <th className="py-3.5 px-4">Gateway</th>
