@@ -191,7 +191,7 @@ export default function OverviewMetrics({
 
           <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
             <div>
-              <p className="text-xs font-bold text-white">Google Gemini 3.6 Flash</p>
+              <p className="text-xs font-bold text-white">Gemini</p>
               <p className="text-[11px] text-slate-400">
                 {totalPlatformTokensUsed.toLocaleString()} Tokens Used • {totalPlatformMessagesUsed.toLocaleString()} Messages
               </p>
