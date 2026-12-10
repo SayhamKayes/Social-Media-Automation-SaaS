@@ -295,19 +295,19 @@ export default function UserProfile({
         {/* Left Column (2 spans): Identity & Active Subscription */}
         <div className="lg:col-span-2 space-y-6">
           {/* Identity & Tenant ID Card */}
-          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5 shadow-xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-              <div className="flex items-center space-x-3">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold text-lg">
+          <div className="p-4 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+              <div className="flex items-center space-x-3 min-w-0">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center font-bold text-lg shrink-0">
                   {userProfile?.full_name ? userProfile.full_name.charAt(0).toUpperCase() : 'U'}
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-white">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-white truncate">
                     {userProfile?.full_name || user?.user_metadata?.name || 'Active Tenant Account'}
                   </h3>
-                  <p className="text-xs text-slate-400 flex items-center space-x-1.5 mt-0.5">
-                    <Mail className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{user?.email || userProfile?.email || 'tenant@skzbot.com'}</span>
+                  <p className="text-xs text-slate-400 flex items-center space-x-1.5 mt-0.5 truncate">
+                    <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span className="truncate">{user?.email || userProfile?.email || 'tenant@skzbot.com'}</span>
                   </p>
                 </div>
               </div>
@@ -384,7 +384,7 @@ export default function UserProfile({
             </div>
 
             {/* Price & Quota Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-800">
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-[11px] text-slate-400 block">Plan Billing Rate</span>
                 <span className="text-sm font-black text-white mt-1 block">{currentPlanInfo.price}</span>
