@@ -10,7 +10,11 @@ import {
   Layers,
   ListChecks,
   CreditCard,
-  ExternalLink
+  ExternalLink,
+  HelpCircle,
+  MessageSquare,
+  Plus,
+  Trash2
 } from 'lucide-react';
 
 const DEFAULT_CMS_CONFIG = {
@@ -38,7 +42,7 @@ const DEFAULT_CMS_CONFIG = {
       'Instant Webhook Routing'
     ],
     simPageName: 'AudioCraft BD (Official Page)',
-    simStatusText: 'Active Now • Gemini 2.5 Flash Autopilot',
+    simStatusText: 'Active Now Ã¢â‚¬Â¢ Gemini 2.5 Flash Autopilot',
     simShowSimulation: true
   },
   features: {
@@ -114,6 +118,53 @@ const DEFAULT_CMS_CONFIG = {
     title: 'Accepted Payment Methods in Bangladesh',
     subtitle: 'Seamlessly activate your subscription using any major Mobile Financial Service or debit and credit card in Bangladesh.'
   },
+  faq: {
+    visible: true,
+    navLabel: 'FAQ',
+    title: 'Frequently asked questions',
+    subtitle: 'Everything you need to know about SKzBOT platform capabilities, billing, and setup.',
+    items: [
+      {
+        question: 'Do AI replies and comment replies count toward my message limit?',
+        answer: 'Only automated bot replies sent to customers are counted toward your monthly message allowance. Incoming customer messages never deduct from your quota.'
+      },
+      {
+        question: 'Can I purchase additional messages if I reach my plan limit?',
+        answer: 'Yes! You can upgrade your package anytime or top up custom token and message limits directly from your SKzBOT dashboard.'
+      },
+      {
+        question: 'Does SKzBOT support the Bengali (Bangla) language?',
+        answer: "Yes. SKzBOT AI understands and replies naturally in Bangla, Banglish, and English based on your customer's conversation style."
+      },
+      {
+        question: 'How do I connect my product inventory to SKzBOT?',
+        answer: 'Simply sign in with Google in your dashboard to auto-create your Products, FAQ, and Orders Google Sheet, or link an existing spreadsheet in one click.'
+      },
+      {
+        question: 'How is my customer data stored and protected?',
+        answer: 'All tenant credentials, connected pages, and customer orders are isolated with Supabase Row-Level Security (RLS) so only your account can access your business data.'
+      },
+      {
+        question: 'What payment methods are supported for SKzBOT subscriptions in Bangladesh?',
+        answer: 'We support bKash, Nagad, Rocket, and Visa/Mastercard/Net Banking via SSLCOMMERZ for instant subscription activation.'
+      }
+    ]
+  },
+  contactCta: {
+    visible: true,
+    headlinePrefix: 'Ready to Turn Conversational Traffic Into',
+    headlineHighlight: 'Round-the-Clock Revenue?',
+    subtitle: 'Set up your first automated sales flow in 15 minutes. No credit card required.',
+    primaryCtaLabel: 'Get Started Free',
+    secondaryCtaLabel: 'Schedule 1-on-1 Demo',
+    secondaryCtaUrl: 'https://wa.me/8801892019281',
+    highlights: [
+      'No credit card required',
+      'Instant 5-minute setup',
+      'Official Meta Graph API partner',
+      '24/7 dedicated support'
+    ]
+  },
   footer: {
     brandFirstWord: 'SKz',
     brandAccentWord: 'BOT',
@@ -178,6 +229,20 @@ function mergeCmsConfig(raw) {
     },
     pricing: { ...DEFAULT_CMS_CONFIG.pricing, ...(parsed.pricing || {}) },
     paymentSection: { ...DEFAULT_CMS_CONFIG.paymentSection, ...(parsed.paymentSection || {}) },
+    faq: {
+      ...DEFAULT_CMS_CONFIG.faq,
+      ...(parsed.faq || {}),
+      items: Array.isArray(parsed.faq?.items)
+        ? parsed.faq.items
+        : DEFAULT_CMS_CONFIG.faq.items
+    },
+    contactCta: {
+      ...DEFAULT_CMS_CONFIG.contactCta,
+      ...(parsed.contactCta || {}),
+      highlights: Array.isArray(parsed.contactCta?.highlights)
+        ? parsed.contactCta.highlights
+        : DEFAULT_CMS_CONFIG.contactCta.highlights
+    },
     footer: mergedFooter
   };
 }
@@ -222,15 +287,17 @@ export default function LandingCMSManager({ settings = {}, onSaveSettings }) {
     { id: 'hero', label: 'Hero & Simulation', icon: Sparkles },
     { id: 'features', label: 'Features (6 Cards)', icon: Layers },
     { id: 'howItWorks', label: 'How It Works (3 Steps)', icon: ListChecks },
-    { id: 'pricingFooter', label: 'Pricing, Payments & Footer', icon: CreditCard }
+    { id: 'pricingFooter', label: 'Pricing, Payments & Footer', icon: CreditCard },
+    { id: 'faq', label: `FAQ (${cms.faq.items.length})`, icon: HelpCircle },
+    { id: 'contactCta', label: 'Contact & CTA', icon: MessageSquare }
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h2 className="text-2xl font-black text-white tracking-tight">Landing Page CMS</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">Landing Page CMS</h2>
             <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase tracking-wider">
               Live Realtime Sync
             </span>
@@ -763,12 +830,305 @@ export default function LandingCMSManager({ settings = {}, onSaveSettings }) {
           </div>
         )}
 
+        {/* TAB 6: FAQ SECTION (ADD / EDIT / REMOVE QUESTIONS & VISIBILITY) */}
+        {activeSection === 'faq' && (
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Frequently Asked Questions (FAQ)</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Add, edit, or remove FAQ accordion items. Also appears at the end of the Navbar when visible.
+                </p>
+              </div>
+              <label className="inline-flex items-center space-x-2 text-xs text-slate-300 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={cms.faq.visible !== false}
+                  onChange={(e) => setCms(prev => ({ ...prev, faq: { ...prev.faq, visible: e.target.checked } }))}
+                  className="rounded border-slate-700 bg-slate-950 text-purple-600"
+                />
+                <span>Visible on Landing Page &amp; Navbar</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Navbar Link Label
+                </label>
+                <input
+                  type="text"
+                  value={cms.faq.navLabel || 'FAQ'}
+                  onChange={(e) => setCms(prev => ({ ...prev, faq: { ...prev.faq, navLabel: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Section Heading
+                </label>
+                <input
+                  type="text"
+                  value={cms.faq.title}
+                  onChange={(e) => setCms(prev => ({ ...prev, faq: { ...prev.faq, title: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Section Subtitle
+              </label>
+              <input
+                type="text"
+                value={cms.faq.subtitle}
+                onChange={(e) => setCms(prev => ({ ...prev, faq: { ...prev.faq, subtitle: e.target.value } }))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+              />
+            </div>
+
+            <div className="space-y-3 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  FAQ Items ({cms.faq.items.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCms((prev) => ({
+                      ...prev,
+                      faq: {
+                        ...prev.faq,
+                        items: [
+                          ...prev.faq.items,
+                          { question: 'New Question?', answer: 'Write a clear answer for your customers.' }
+                        ]
+                      }
+                    }))
+                  }
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add FAQ Item</span>
+                </button>
+              </div>
+
+              {cms.faq.items.length === 0 ? (
+                <div className="p-6 rounded-xl bg-slate-950 border border-dashed border-slate-800 text-center text-xs text-slate-500">
+                  No FAQ items configured. Click &ldquo;Add FAQ Item&rdquo; above to add questions, or keep empty to hide the section.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {cms.faq.items.map((item, idx) => (
+                    <div key={idx} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400">
+                          Question #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = cms.faq.items.filter((_, i) => i !== idx);
+                            setCms((prev) => ({ ...prev, faq: { ...prev.faq, items: next } }));
+                          }}
+                          className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-semibold transition"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Question"
+                        value={item.question}
+                        onChange={(e) => {
+                          const next = [...cms.faq.items];
+                          next[idx] = { ...next[idx], question: e.target.value };
+                          setCms((prev) => ({ ...prev, faq: { ...prev.faq, items: next } }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-bold"
+                      />
+                      <textarea
+                        rows={2}
+                        placeholder="Answer"
+                        value={item.answer}
+                        onChange={(e) => {
+                          const next = [...cms.faq.items];
+                          next[idx] = { ...next[idx], answer: e.target.value };
+                          setCms((prev) => ({ ...prev, faq: { ...prev.faq, items: next } }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 7: CONTACT & FINAL CTA CARD */}
+        {activeSection === 'contactCta' && (
+          <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Contact &amp; Conversion CTA Section</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Customize headlines, demo booking link, and bottom trust highlights, or toggle visibility.
+                </p>
+              </div>
+              <label className="inline-flex items-center space-x-2 text-xs text-slate-300 cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={cms.contactCta.visible !== false}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, visible: e.target.checked } }))}
+                  className="rounded border-slate-700 bg-slate-950 text-purple-600"
+                />
+                <span>Visible on Landing Page</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Headline Prefix
+                </label>
+                <input
+                  type="text"
+                  value={cms.contactCta.headlinePrefix}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, headlinePrefix: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Italic Highlight Phrase
+                </label>
+                <input
+                  type="text"
+                  value={cms.contactCta.headlineHighlight}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, headlineHighlight: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-indigo-300 text-xs font-semibold"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                Subtitle
+              </label>
+              <input
+                type="text"
+                value={cms.contactCta.subtitle}
+                onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, subtitle: e.target.value } }))}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Primary Button Label
+                </label>
+                <input
+                  type="text"
+                  value={cms.contactCta.primaryCtaLabel}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, primaryCtaLabel: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Secondary Demo Button Label
+                </label>
+                <input
+                  type="text"
+                  value={cms.contactCta.secondaryCtaLabel}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, secondaryCtaLabel: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Demo / Contact Link URL (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://wa.me/880... or mailto:..."
+                  value={cms.contactCta.secondaryCtaUrl || ''}
+                  onChange={(e) => setCms(prev => ({ ...prev, contactCta: { ...prev.contactCta, secondaryCtaUrl: e.target.value } }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  Bottom Trust Highlights ({cms.contactCta.highlights.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCms((prev) => ({
+                      ...prev,
+                      contactCta: {
+                        ...prev.contactCta,
+                        highlights: [...prev.contactCta.highlights, '24/7 Priority Support']
+                      }
+                    }))
+                  }
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Highlight</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {cms.contactCta.highlights.map((hl, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={hl}
+                      onChange={(e) => {
+                        const next = [...cms.contactCta.highlights];
+                        next[idx] = e.target.value;
+                        setCms((prev) => ({
+                          ...prev,
+                          contactCta: { ...prev.contactCta, highlights: next }
+                        }));
+                      }}
+                      className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = cms.contactCta.highlights.filter((_, i) => i !== idx);
+                        setCms((prev) => ({
+                          ...prev,
+                          contactCta: { ...prev.contactCta, highlights: next }
+                        }));
+                      }}
+                      className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition"
+                      title="Remove highlight"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Action Buttons */}
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-2">
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="inline-flex items-center space-x-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition border border-slate-700"
+            className="inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition border border-slate-700 w-full sm:w-auto"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset Form to Defaults</span>
@@ -777,7 +1137,7 @@ export default function LandingCMSManager({ settings = {}, onSaveSettings }) {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/30 disabled:opacity-50"
+            className="inline-flex items-center justify-center space-x-2 px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/30 disabled:opacity-50 w-full sm:w-auto"
           >
             <Save className="w-4 h-4" />
             <span>{saving ? 'Publishing to Live Site...' : 'Publish Changes to Landing Page'}</span>
