@@ -71,7 +71,7 @@ const WORKFLOW_DEFS = {
         accent: 'violet',
         icon: Bot,
         subPorts: ['Model', 'Memory', 'Products', 'Orders'],
-        summary: 'Reasons over customer messages using Gemini AI, conversation memory, and live Google Sheets.',
+        summary: 'Reasons over customer messages using Gemini, conversation memory, and live Google Sheets.',
       },
       {
         id: 'model',
