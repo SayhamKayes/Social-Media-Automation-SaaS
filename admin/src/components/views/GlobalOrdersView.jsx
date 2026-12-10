@@ -202,10 +202,10 @@ export default function GlobalOrdersView({ orders = [], users = [], pages = [], 
 
       {/* Orders & Signups Table */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Global orders table" className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold whitespace-nowrap">
                 <th className="py-3.5 px-4">Reference ID</th>
                 <th className="py-3.5 px-4">User / Customer Details</th>
                 <th className="py-3.5 px-4">Origin Source / App</th>
