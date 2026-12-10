@@ -16,77 +16,79 @@ export const DEFAULT_LANDING_CONFIG = {
     eyebrow: 'AI-Powered Multi-Tenant Social Commerce Bot',
     headlinePrefix: 'Turn Facebook Messenger into an',
     headlineHighlight: 'Autopilot Sales Engine',
-    subtitle: 'Connect your Facebook page in seconds. Let Gemini AI answer customer queries 24/7, recommend packages, verify orders, and sync data straight to your database.',
+    subtitle: 'Connect your Facebook, Instagram, WhatsApp, and LinkedIn accounts in seconds. Let Gemini answer customer queries 24/7, capture confirmed orders, and auto-post scheduled content.',
     primaryCta: 'Start Free Today',
-    secondaryCta: 'See How it Works',
+    secondaryCta: 'See Live Workflow',
     trustBadges: [
       'Multi-Tenant Architecture',
       'Row-Level Security (RLS)',
       'Instant Webhook Routing'
     ],
     simPageName: 'AudioCraft BD (Official Page)',
-    simStatusText: 'Active Now • Gemini 2.5 Flash Autopilot',
+    simStatusText: 'Active Now • Gemini Autopilot',
     simShowSimulation: true
   },
   features: {
     eyebrow: 'Features',
     title: 'Built for Modern Social Commerce',
-    subtitle: 'Everything your agency or business needs to automate client discovery, consultations, and confirmed orders.',
+    subtitle: 'Everything your agency or business needs to automate omnichannel customer chats, scheduled social posting, and confirmed orders.',
     items: [
       {
         iconKey: 'bot',
-        title: 'AI Sales Consultant',
-        description: 'Powered by Gemini 2.5 Flash, trained to behave like a polite, senior sales consultant that understands customer requirements.'
+        title: 'Omnichannel AI Sales Consultant',
+        description: 'Powered by Gemini, answers customer inquiries 24/7 across Facebook Messenger, Instagram DM, and WhatsApp in natural Bangla, Banglish, and English.'
       },
       {
-        iconKey: 'lock',
-        title: 'Multi-Tenant Isolation',
-        description: 'Every user connects their own Facebook Page. Row-Level Security (RLS) guarantees your customer chats and credentials remain 100% private.'
+        iconKey: 'calendar',
+        title: 'Multi-Platform Auto-Post & Scheduler',
+        description: 'Upload media from your PC to Google Drive and publish immediately or schedule posts automatically to Facebook, Instagram, and LinkedIn on Bangladesh time.'
       },
       {
         iconKey: 'sheet',
-        title: 'Live Product & FAQ Sync',
-        description: 'Connect your Google Sheets or custom Knowledge Base. The AI strictly answers based on your catalog and pricing without hallucinating.'
+        title: 'Live Google Sheets & Knowledge Sync',
+        description: 'Connect your Products, FAQ, and Orders Google Sheets or upload business docs. Gemini answers strictly from your live catalog and pricing without guessing.'
       },
       {
         iconKey: 'shield',
-        title: 'Pre-Confirmation Safety',
-        description: 'Orders are never submitted without explicit client approval. The AI summarizes name, phone, packages, and price before recording.'
+        title: 'Pre-Confirmation Order Capture',
+        description: 'Orders are never logged without explicit buyer confirmation. The bot verifies customer name, phone, address, and package before syncing to your CRM and Sheet.'
       },
       {
-        iconKey: 'message',
-        title: 'Messenger Unicode Bold',
-        description: 'Formats Messenger texts with Unicode bold styling so important details pop on mobile without ugly unrendered asterisks.'
+        iconKey: 'lock',
+        title: '1-Click Sign-In & Multi-Tenant RLS',
+        description: 'Connect social accounts via 1-Click OAuth or custom credentials. Row-Level Security (RLS) isolates every tenant so your tokens, chats, and leads remain 100% private.'
       },
       {
         iconKey: 'sparkles',
-        title: 'Zero Server Maintenance',
-        description: 'Runs seamlessly on Supabase and cloud automation. No dedicated servers to maintain or expensive cloud bills.'
+        title: 'Zero Server Maintenance & Live Alerts',
+        description: 'Runs seamlessly on automated cloud workflows with real-time quota meters, email alerts for new orders and posts, and zero server setup required.'
       }
     ]
   },
   howItWorks: {
     eyebrow: 'Simple Workflow',
     title: 'Live in 3 Simple Steps',
-    subtitle: 'No complex setup. Connect your page, customize your sales instructions, and start closing deals automatically.',
+    subtitle: 'No complex setup. Connect your social channels, sync Google Sheets & Drive, and automate chats and scheduled posts 24/7.',
+    liveSetupLabel: 'Live Setup',
+    liveSetupVideoUrl: '',
     steps: [
       {
         step: '01',
         iconKey: 'key',
-        title: 'Connect Your Facebook Page',
-        description: 'Paste your Page ID and Long-Lived Page Access Token into the dashboard. We provide an easy step-by-step guide to get it in 2 minutes.'
+        title: 'Connect Your Social Channels',
+        description: 'Connect Facebook, Instagram, WhatsApp, and LinkedIn in minutes using 1-Click Sign-In or Custom Credentials with automatic webhook routing.'
       },
       {
         step: '02',
         iconKey: 'sliders',
-        title: 'Set Your AI Sales Tone & Catalog',
-        description: 'Customize your business name, welcome greeting, and link your Products & Orders Google Sheets or Knowledge Base.'
+        title: 'Sync Sheets, Drive & AI Rules',
+        description: 'Sign in with Google to auto-link your Products, Orders, and Content Queue Sheets plus Drive folders, then set your brand tone and knowledge base.'
       },
       {
         step: '03',
         iconKey: 'play',
-        title: 'Turn on 24/7 Autopilot',
-        description: 'Your bot handles incoming messages, answers queries in English or Bangla, and writes confirmed customer leads directly to your database.'
+        title: 'Run 24/7 Auto-Chat & Auto-Post',
+        description: 'Gemini replies to customers and saves confirmed orders automatically while your scheduler publishes queued posts across platforms right on time.'
       }
     ]
   },
@@ -268,7 +270,7 @@ export const DEFAULT_PACKAGES = [
       'Message Credit: 250K / Month',
       'Bot AI Token: 2.5M / Month',
       'Social Auto-Post: 60 / Month',
-      'Platform Gemini AI Included',
+      'Platform Gemini Included',
       'Omnichannel Orders & Drive Sync'
     ],
     is_popular: false,
@@ -294,7 +296,7 @@ export const DEFAULT_PACKAGES = [
       'Message Credit: 10M / Month',
       'Bot AI Token: 10M / Month',
       'Social Auto-Post: Unlimited',
-      'Platform Gemini AI + Custom Keys',
+      'Platform Gemini + Custom Keys',
       'Omnichannel Export & VIP Support'
     ],
     is_popular: false,
@@ -662,6 +664,14 @@ export const resolveTierContactLimit = (tier) => {
   return DEFAULT_CONTACT_LIMITS[String(tier.id || '').toLowerCase()] || 10;
 };
 
+const normalizeGeminiBrand = (text) => {
+  if (typeof text !== 'string' || !text) return text;
+  return text
+    .replace(/\bGoogle\s+Gemini(?:\s+\d+(?:\.\d+)?\s*(?:Flash|Pro|Ultra)?)?(?:\s+AI)?\b/gi, 'Gemini')
+    .replace(/\bGemini\s+\d+(?:\.\d+)?\s*(?:Flash|Pro|Ultra)\b/gi, 'Gemini')
+    .replace(/\bGemini\s+AI\b/gi, 'Gemini');
+};
+
 export const mergeLandingConfig = (rawJsonOrObj) => {
   if (!rawJsonOrObj) return DEFAULT_LANDING_CONFIG;
   let parsed = rawJsonOrObj;
@@ -692,36 +702,75 @@ export const mergeLandingConfig = (rawJsonOrObj) => {
   if (/autoreply/i.test(String(mergedFooter.copyrightText || ''))) {
     mergedFooter.copyrightText = String(mergedFooter.copyrightText).replace(/AutoReply\s*AI/gi, 'SKzBOT').replace(/AutoReply/gi, 'SKzBOT');
   }
+
+  const rawHero = { ...DEFAULT_LANDING_CONFIG.hero, ...(parsed.hero || {}) };
+  const normalizedSecondaryCta = /^see how it works$/i.test(String(rawHero.secondaryCta || '').trim())
+    ? 'See Live Workflow'
+    : rawHero.secondaryCta;
+  const mergedHero = {
+    ...rawHero,
+    subtitle: normalizeGeminiBrand(rawHero.subtitle),
+    secondaryCta: normalizedSecondaryCta,
+    simStatusText: normalizeGeminiBrand(rawHero.simStatusText),
+    trustBadges: Array.isArray(parsed.hero?.trustBadges) && parsed.hero.trustBadges.length > 0
+      ? parsed.hero.trustBadges
+      : DEFAULT_LANDING_CONFIG.hero.trustBadges
+  };
+
+  const hasLegacyFeatures = Array.isArray(parsed.features?.items) &&
+    parsed.features.items.some((item) => /Messenger Unicode Bold/i.test(String(item?.title || '')));
+  const mergedFeatures = hasLegacyFeatures
+    ? DEFAULT_LANDING_CONFIG.features
+    : {
+        ...DEFAULT_LANDING_CONFIG.features,
+        ...(parsed.features || {}),
+        subtitle: normalizeGeminiBrand(parsed.features?.subtitle || DEFAULT_LANDING_CONFIG.features.subtitle),
+        items: Array.isArray(parsed.features?.items) && parsed.features.items.length > 0
+          ? parsed.features.items.map((item) => ({
+              ...item,
+              title: normalizeGeminiBrand(item.title),
+              description: normalizeGeminiBrand(item.description)
+            }))
+          : DEFAULT_LANDING_CONFIG.features.items
+      };
+
+  const hasLegacyHowItWorks = Array.isArray(parsed.howItWorks?.steps) &&
+    parsed.howItWorks.steps.some((st) => /Connect Your Facebook Page/i.test(String(st?.title || '')) && /Long-Lived Page Access Token/i.test(String(st?.description || '')));
+  const mergedHowItWorks = hasLegacyHowItWorks
+    ? {
+        ...DEFAULT_LANDING_CONFIG.howItWorks,
+        liveSetupLabel: parsed.howItWorks?.liveSetupLabel || DEFAULT_LANDING_CONFIG.howItWorks.liveSetupLabel,
+        liveSetupVideoUrl: parsed.howItWorks?.liveSetupVideoUrl ?? DEFAULT_LANDING_CONFIG.howItWorks.liveSetupVideoUrl
+      }
+    : {
+        ...DEFAULT_LANDING_CONFIG.howItWorks,
+        ...(parsed.howItWorks || {}),
+        subtitle: normalizeGeminiBrand(parsed.howItWorks?.subtitle || DEFAULT_LANDING_CONFIG.howItWorks.subtitle),
+        steps: Array.isArray(parsed.howItWorks?.steps) && parsed.howItWorks.steps.length > 0
+          ? parsed.howItWorks.steps.map((st) => ({
+              ...st,
+              title: normalizeGeminiBrand(st.title),
+              description: normalizeGeminiBrand(st.description)
+            }))
+          : DEFAULT_LANDING_CONFIG.howItWorks.steps
+      };
+
   return {
     brand: mergedBrand,
-    hero: {
-      ...DEFAULT_LANDING_CONFIG.hero,
-      ...(parsed.hero || {}),
-      trustBadges: Array.isArray(parsed.hero?.trustBadges) && parsed.hero.trustBadges.length > 0
-        ? parsed.hero.trustBadges
-        : DEFAULT_LANDING_CONFIG.hero.trustBadges
-    },
-    features: {
-      ...DEFAULT_LANDING_CONFIG.features,
-      ...(parsed.features || {}),
-      items: Array.isArray(parsed.features?.items) && parsed.features.items.length > 0
-        ? parsed.features.items
-        : DEFAULT_LANDING_CONFIG.features.items
-    },
-    howItWorks: {
-      ...DEFAULT_LANDING_CONFIG.howItWorks,
-      ...(parsed.howItWorks || {}),
-      steps: Array.isArray(parsed.howItWorks?.steps) && parsed.howItWorks.steps.length > 0
-        ? parsed.howItWorks.steps
-        : DEFAULT_LANDING_CONFIG.howItWorks.steps
-    },
+    hero: mergedHero,
+    features: mergedFeatures,
+    howItWorks: mergedHowItWorks,
     pricing: { ...DEFAULT_LANDING_CONFIG.pricing, ...(parsed.pricing || {}) },
     paymentSection: { ...DEFAULT_LANDING_CONFIG.paymentSection, ...(parsed.paymentSection || {}) },
     faq: {
       ...DEFAULT_LANDING_CONFIG.faq,
       ...(parsed.faq || {}),
       items: Array.isArray(parsed.faq?.items)
-        ? parsed.faq.items
+        ? parsed.faq.items.map((it) => ({
+            ...it,
+            question: normalizeGeminiBrand(it.question),
+            answer: normalizeGeminiBrand(it.answer)
+          }))
         : DEFAULT_LANDING_CONFIG.faq.items
     },
     contactCta: {
