@@ -623,10 +623,10 @@ export default function UsersManager({
 
       {/* Users Table */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Users management table" className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold whitespace-nowrap">
                 <th className="py-3.5 px-4">User Email / Account</th>
                 <th className="py-3.5 px-4">Role</th>
                 <th className="py-3.5 px-4">Plan &amp; Package</th>
@@ -1095,7 +1095,7 @@ export default function UsersManager({
                   </div>
 
                   {/* Token Counters */}
-                  <div className="grid grid-cols-3 gap-2.5 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
                     <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
                       <span className="text-[10px] uppercase text-slate-400 font-bold block">Token Limit</span>
                       <span className="text-sm font-black font-mono text-white mt-0.5 block">
@@ -1145,7 +1145,7 @@ export default function UsersManager({
                     <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Quick Add Extra Tokens (After Payment Verification)
                     </label>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       {[
                         { label: '+10K Tokens', amount: 10000 },
                         { label: '+50K Tokens', amount: 50000 },
