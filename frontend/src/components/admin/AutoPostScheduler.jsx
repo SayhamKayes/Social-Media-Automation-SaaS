@@ -1248,8 +1248,8 @@ export default function AutoPostScheduler({
       {/* POST COMPOSER & SCHEDULED QUEUE */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left 5 Cols: New Post Composer */}
-          <div className="lg:col-span-5 p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 self-start">
-            <div className="flex items-center justify-between gap-2">
+          <div className="lg:col-span-5 p-4 sm:p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 self-start">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-white flex items-center space-x-2">
                 <Plus className="w-4 h-4 text-indigo-400" />
                 <span>Create &amp; Schedule Post</span>
@@ -1545,7 +1545,7 @@ export default function AutoPostScheduler({
           </div>
 
           {/* Right 7 Cols: Mobile Feed Live Preview Panel (iPhone 17 Pro Max) */}
-          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 self-start">
+          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-6 self-start">
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
               {/* Left Sidebar Controls: 1. Post Preview Title -> 2. Platform Dropdown -> 3. Vertical Color Dock */}
               <div className="w-full sm:w-44 shrink-0 space-y-4">
@@ -1982,8 +1982,8 @@ export default function AutoPostScheduler({
                 </div>
               ) : (
                 paginatedPosts.map((post) => (
-                  <div key={post.id} className="p-5 space-y-3 hover:bg-slate-800/30 transition">
-                    <div className="flex items-start justify-between gap-3">
+                  <div key={post.id} className="p-4 sm:p-5 space-y-3 hover:bg-slate-800/30 transition">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center space-x-2">
                           <h4 className="text-sm font-bold text-white truncate">{post.title}</h4>
