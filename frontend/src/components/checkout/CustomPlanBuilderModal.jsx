@@ -216,24 +216,25 @@ export default function CustomPlanBuilderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md select-none">
-      <div className="relative w-full max-w-4xl rounded-3xl bg-slate-900 border border-indigo-500/40 p-5 sm:p-7 shadow-2xl max-h-[92vh] overflow-y-auto space-y-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md select-none">
+      <div className="relative w-full max-w-4xl rounded-2xl sm:rounded-3xl bg-slate-900 border border-indigo-500/40 p-4 sm:p-7 shadow-2xl max-h-[92dvh] overflow-y-auto space-y-5">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 text-slate-400 hover:text-white transition"
+          aria-label="Close modal"
+          className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 transition"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800 pr-8">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center">
-              <Sliders className="w-5 h-5" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800 pr-9">
+          <div className="flex items-start sm:items-center space-x-3">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
+              <Sliders className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-black text-white tracking-tight">
+              <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
                 {step === 'builder' ? 'Custom Plan Builder & Live Calculator' : 'Account Details to Complete Custom Order'}
               </h3>
               <p className="text-xs text-slate-400">
@@ -313,7 +314,7 @@ export default function CustomPlanBuilderModal({
               {/* Sliders Card */}
               <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-4 text-xs">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                     <span className="font-bold text-slate-200">Connected Social Pages / Accounts</span>
                     <span className="font-mono font-bold text-indigo-300">
                       {pages} Pages ({fmtUnit(calc.breakdown.pagesCost)}/mo)
@@ -330,7 +331,7 @@ export default function CustomPlanBuilderModal({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                     <span className="font-bold text-slate-200">Unique Customer Contacts Limit</span>
                     <span className="font-mono font-bold text-cyan-300">
                       {contacts.toLocaleString()} ({fmtUnit(calc.breakdown.contactsCost)}/mo)
@@ -348,7 +349,7 @@ export default function CustomPlanBuilderModal({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                     <span className="font-bold text-slate-200">Monthly Gemini AI Tokens</span>
                     <span className="font-mono font-bold text-purple-300">
                       {(tokens >= 1000000 ? `${(tokens / 1000000).toFixed(1)}M` : `${Math.round(tokens / 1000)}K`)} ({fmtUnit(calc.breakdown.tokensCost)}/mo)
@@ -512,7 +513,7 @@ export default function CustomPlanBuilderModal({
         ) : (
           /* Seamless Guest Step inside Custom Builder */
           <form onSubmit={handleGuestAuthSubmit} className="max-w-md mx-auto space-y-4 py-2">
-            <div className="p-3.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex items-center justify-between text-xs">
+            <div className="p-3.5 rounded-xl bg-indigo-950/40 border border-indigo-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>
                 <span className="font-bold text-white block">
                   Custom Plan ({pages} Pages • {contacts.toLocaleString()} Contacts)
