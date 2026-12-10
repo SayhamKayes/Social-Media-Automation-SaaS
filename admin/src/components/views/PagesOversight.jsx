@@ -189,10 +189,10 @@ export default function PagesOversight({
 
       {/* Connected Apps Table */}
       <div className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-xl">
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Connected apps table" className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold">
+              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 uppercase tracking-wider text-[10px] font-bold whitespace-nowrap">
                 <th className="py-3.5 px-4">Connected App &amp; Platform</th>
                 <th className="py-3.5 px-4">Account / Channel ID</th>
                 <th className="py-3.5 px-4">Tenant Owner Email</th>
@@ -422,7 +422,7 @@ export default function PagesOversight({
                 Change Bot Operation Status
               </label>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {/* ACTIVE */}
                 <button
                   type="button"
